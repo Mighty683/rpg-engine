@@ -1,9 +1,10 @@
+import { noteEmbeddingDimensions } from "./modules/game-notes/passages.ts";
 import { parseCreateRequest } from "./modules/throws/contract.ts";
 import { createEditTools } from "./application/agent-edits.ts";
 import { createRollTools } from "./application/agent-rolls.ts";
 import { createAgentRuntime } from "./application/agent-turn.ts";
-import { createMistralProvider } from "./modules/agent/mistral.ts";
-import { createMistralEmbeddings } from "./modules/agent/mistral-embeddings.ts";
+import { createMistralProvider, createOpenAIProvider } from "./modules/agent/chat-completions.ts";
+import { createMistralEmbeddings, createOpenAIEmbeddings } from "./modules/agent/embeddings.ts";
 import { agentController, disabledAgent } from "./modules/agent/controller.ts";
 import { createAgentHistory } from "./modules/agent/history.ts";
 import { createGameClassEdits } from "./application/game-class-edits.ts";
@@ -140,13 +141,24 @@ export function createApplication(
     createMembershipOwnership,
   );
   const npcs = createNpcsService({ database, events, gameAccessFor: createGameAccessService });
+  const agentConfig = config.agent?.enabled ? config.agent : undefined;
   const noteEmbeddings =
     options.noteEmbeddings ??
-    (config.agent?.enabled && config.agent.apiKey
-      ? createMistralEmbeddings(config.agent.embeddingModel, config.agent.apiKey)
+    (agentConfig?.apiKey
+      ? agentConfig.provider === "openai"
+        ? createOpenAIEmbeddings(
+            agentConfig.embeddingModel,
+            agentConfig.apiKey,
+            noteEmbeddingDimensions,
+          )
+        : createMistralEmbeddings(agentConfig.embeddingModel, agentConfig.apiKey)
       : null);
+  const embeddingSpace =
+    agentConfig && !options.noteEmbeddings
+      ? `${agentConfig.provider}:${agentConfig.embeddingModel}`
+      : undefined;
   const noteIndexing = noteEmbeddings
-    ? createNoteIndexingScheduler(createNotePassageStore(database), noteEmbeddings)
+    ? createNoteIndexingScheduler(createNotePassageStore(database, embeddingSpace), noteEmbeddings)
     : null;
   const gameNotes = createGameNotesService({
     database,
@@ -159,6 +171,7 @@ export function createApplication(
     database,
     gameAccessFor: createGameAccessService,
     embeddings: noteEmbeddings,
+    embeddingSpace,
   });
   const throws = createThrowsService(database, events, createGameAccessService, (tx) => ({
     characters: createCharacterRollReader(tx),
@@ -179,8 +192,10 @@ export function createApplication(
   const agentHistory = createAgentHistory(database, createGameAccessService);
   const provider =
     options.agentProvider ??
-    (config.agent?.enabled
-      ? createMistralProvider(config.agent.model, config.agent.apiKey!)
+    (agentConfig?.apiKey
+      ? agentConfig.provider === "openai"
+        ? createOpenAIProvider(agentConfig.model, agentConfig.apiKey)
+        : createMistralProvider(agentConfig.model, agentConfig.apiKey)
       : undefined);
   const agentRate = new PostgresRateStore(database, "agent-turns");
   agentRate.init({ windowMs: 60_000 });

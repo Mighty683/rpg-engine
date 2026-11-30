@@ -1,3 +1,4 @@
+import { passageFingerprintSuffix } from "./passage-store.ts";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DatabaseTransaction } from "../../database/types.ts";
 import { transaction } from "../../database/transaction.ts";
@@ -111,7 +112,7 @@ async function literalMatches(
 }
 
 /** Whether any saved entry's current fingerprint lacks matching passages. */
-async function somePassagesStale(tx: DatabaseTransaction, gameId: string) {
+async function somePassagesStale(tx: DatabaseTransaction, gameId: string, suffix: string) {
   const stale = sql<boolean>`EXISTS (
     SELECT 1 FROM ${gameNoteEntries}
     WHERE ${gameNoteEntries.gameId} = ${gameId}
@@ -119,7 +120,7 @@ async function somePassagesStale(tx: DatabaseTransaction, gameId: string) {
         SELECT 1 FROM ${gameNotePassages}
         WHERE ${gameNotePassages.gameId} = ${gameNoteEntries.gameId}
           AND ${gameNotePassages.entryId} = ${gameNoteEntries.id}
-          AND ${gameNotePassages.textFingerprint} = ${gameNoteEntries.textFingerprint}
+          AND ${gameNotePassages.textFingerprint} = (${gameNoteEntries.textFingerprint} || ${suffix})
       )
   )`;
   const result = await tx.execute<{ stale: boolean }>(sql`SELECT ${stale} AS stale`);
@@ -133,6 +134,7 @@ async function semanticMatches(
   similarityCutoff: number,
   slots: number,
   excluded: Set<string>,
+  suffix: string,
 ) {
   if (slots < 1) return [];
   const literal = vectorLiteral(queryVector);
@@ -155,7 +157,7 @@ async function semanticMatches(
     .where(
       and(
         eq(gameNotePassages.gameId, gameId),
-        eq(gameNotePassages.textFingerprint, gameNoteEntries.textFingerprint),
+        eq(gameNotePassages.textFingerprint, sql`${gameNoteEntries.textFingerprint} || ${suffix}`),
         sql`${similarity} >= ${similarityCutoff}`,
       ),
     )
@@ -178,7 +180,9 @@ export function createGameNotesRetrieval({
   gameAccessFor,
   embeddings,
   similarityCutoff = noteSimilarityCutoff,
+  embeddingSpace,
 }: GameNotesRetrievalDependencies): GameNotesRetrieval {
+  const suffix = passageFingerprintSuffix(embeddingSpace);
   async function search(
     actor: GameActor,
     gameId: string,
@@ -214,8 +218,9 @@ export function createGameNotesRetrieval({
           similarityCutoff,
           input.limit - literal.length,
           excluded,
+          suffix,
         );
-        const indexing = await somePassagesStale(tx, gameId);
+        const indexing = await somePassagesStale(tx, gameId, suffix);
         const outcome: NoteSearchOutcome = {
           matches: [...literal, ...semantic],
           semanticStatus: indexing ? "indexing" : "ready",

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { createMistralEmbeddings } from "./mistral-embeddings.ts";
+import { createMistralEmbeddings, createOpenAIEmbeddings } from "./embeddings.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -71,4 +71,38 @@ it.each([
   await expect(
     createMistralEmbeddings("mistral-embed", "k").embed(["a", "b"]),
   ).rejects.toMatchObject({ code, message: code });
+});
+
+it("requests OpenAI dimensions and restores the input order by index", async () => {
+  const fetchEmbedding = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetchEmbedding);
+  fetchEmbedding.mockResolvedValueOnce(
+    Response.json({
+      data: [
+        { index: 1, embedding: [3, 4] },
+        { index: 0, embedding: [1, 2] },
+      ],
+    }),
+  );
+  const embeddings = createOpenAIEmbeddings("text-embedding-3-small", "test", 2);
+  expect(await embeddings.embed(["a", "b"])).toEqual([
+    [1, 2],
+    [3, 4],
+  ]);
+  const [url, options] = fetchEmbedding.mock.calls[0]!;
+  expect(url).toBe("https://api.openai.com/v1/embeddings");
+  expect(options?.body).toBe(
+    JSON.stringify({ model: "text-embedding-3-small", input: ["a", "b"], dimensions: 2 }),
+  );
+  fetchEmbedding.mockResolvedValueOnce(
+    Response.json({
+      data: [
+        { index: 0, embedding: [1, 2] },
+        { index: 0, embedding: [3, 4] },
+      ],
+    }),
+  );
+  await expect(embeddings.embed(["a", "b"])).rejects.toMatchObject({
+    code: "invalid_embedding_response",
+  });
 });

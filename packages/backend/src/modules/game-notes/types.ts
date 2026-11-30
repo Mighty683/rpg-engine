@@ -107,6 +107,7 @@ export type GameNotesRetrievalDependencies = {
   gameAccessFor: GameAccessFactory;
   /** Null disables semantic lookup: literal matches survive with `unavailable`. */
   embeddings: NoteEmbeddings | null;
+  embeddingSpace?: string;
   /** Minimum cosine similarity for a passage to count as a semantic match. */
   similarityCutoff?: number;
 };

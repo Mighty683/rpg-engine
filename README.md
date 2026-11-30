@@ -157,8 +157,9 @@ podman run -d --name rpg-engine-postgres \
 
 ### GM table Agent
 
-- Disabled by default. Enable: migrations + grants, then `AGENT_ENABLED=true`, `MISTRAL_MODEL=mistral-small-2603`, `MISTRAL_API_KEY`, restart
-- Sends GM messages + requested game facts to Mistral — set provider retention and test on a synthetic game first
+- The agent is disabled by default. After migrations and grants, set `AGENT_ENABLED=true` and `OPENAI_API_KEY` in the backend environment, then restart. OpenAI is the default provider. Its defaults are `OPENAI_MODEL=gpt-5-mini` and `OPENAI_EMBEDDING_MODEL=text-embedding-3-small`.
+- For Mistral, set `AGENT_PROVIDER=mistral` and `MISTRAL_API_KEY`. Its defaults are `MISTRAL_MODEL=mistral-small-2603` and `MISTRAL_EMBEDDING_MODEL=mistral-embed`. Game note passages are reindexed when the embedding provider or model changes.
+- Sends GM messages and requested game facts to the selected provider, and sends note passages and search queries to its embeddings endpoint. Set provider retention and test on a synthetic game first
 - Rolls: **Make a roll** in chat, confirmed roll shows dice + total; conversations persist in PostgreSQL; 1 turn per game, ≤10 per process
 
 ### Database roles
@@ -238,4 +239,4 @@ pnpm dev:compose
 
 5. Run: `pnpm dev` — backend `127.0.0.1:3000` (`PORT` overrides, shell vars beat `.env`), frontend proxies `/api`, [Swagger UI](http://127.0.0.1:3000/api-docs/), [OpenAPI bundle](http://127.0.0.1:3000/openapi.json)
 
-6. Optional agent: `AGENT_ENABLED=true`, `MISTRAL_MODEL`, `MISTRAL_API_KEY`, restart
+6. Optional agent. Set the provider and API key in `packages/backend/.env` and restart. See [GM table Agent](#gm-table-agent).

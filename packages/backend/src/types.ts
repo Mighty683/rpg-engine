@@ -11,6 +11,7 @@ export interface Configuration {
   development: boolean;
   agent?: {
     enabled: boolean;
+    provider: "openai" | "mistral";
     model: string;
     /** Separate embedding model setting; the API key is shared with chat. */
     embeddingModel: string;
@@ -27,7 +28,7 @@ export interface Configuration {
 
 export type ApplicationOptions = {
   agentProvider?: AgentProvider;
-  /** Deterministic note embeddings for tests; defaults to the Mistral client. */
+  /** Deterministic note embeddings for tests; defaults to the configured provider. */
   noteEmbeddings?: NoteEmbeddings;
   eventStreams?: Partial<EventStreamOptions>;
   mutationLimits?: Partial<MutationLimitOptions>;

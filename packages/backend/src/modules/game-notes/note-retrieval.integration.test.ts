@@ -364,4 +364,34 @@ describe.skipIf(!url)("game notes agent retrieval", () => {
     );
     indexing.dispose();
   });
+  it("reindexes notes and skips semantic matches from another embedding space", async () => {
+    const database = databaseFromPool(pool!);
+    const embeddingSpace = "openai:text-embedding-3-small";
+    const openAIStore = createNotePassageStore(database, embeddingSpace);
+    const openAIRetrieval = createGameNotesRetrieval({
+      database,
+      gameAccessFor: createGameAccessService,
+      embeddings: queryEmbeddings,
+      embeddingSpace,
+    });
+    const entry = await openAIStore.findEntry(gameId, entryIdAligned);
+    expect(entry?.indexed).toBe(false);
+    expect(await openAIStore.findEntriesNeedingIndexing()).toContainEqual({
+      gameId,
+      entryId: entryIdAligned,
+    });
+    const query = { text: "compass", limit: 5 };
+    expect(await openAIRetrieval.search(gm, gameId, query)).toMatchObject({
+      matches: [{ entryId: entryIdLiteral, source: "literal" }],
+      semanticStatus: "indexing",
+    });
+    await openAIStore.replacePassages(gameId, entryIdAligned, entry!.textFingerprint, [
+      { ordinal: 0, text: "OpenAI passage", embedding: unit(...signals.aligned) },
+    ]);
+    expect(await openAIStore.findEntry(gameId, entryIdAligned)).toMatchObject({ indexed: true });
+    expect(await store.findEntry(gameId, entryIdAligned)).toMatchObject({ indexed: false });
+    expect((await openAIRetrieval.search(gm, gameId, query)).matches).toContainEqual(
+      expect.objectContaining({ entryId: entryIdAligned, source: "semantic" }),
+    );
+  });
 });

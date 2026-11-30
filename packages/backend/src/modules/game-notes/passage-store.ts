@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
 import type { Database } from "../../database/types.ts";
 import { transaction } from "../../database/transaction.ts";
 import { gameNoteEntries, gameNotePassages } from "./schema.ts";
@@ -12,22 +12,39 @@ import type { NoteIndexingEntry, NoteIndexingStore, NotePassageRecord } from "./
  * readers never observe a partial set and superseded text is never returned.
  */
 
-const indexedPassagesExist = sql<boolean>`EXISTS (
-  SELECT 1 FROM ${gameNotePassages}
-  WHERE ${gameNotePassages.gameId} = ${gameNoteEntries.gameId}
-    AND ${gameNotePassages.entryId} = ${gameNoteEntries.id}
-    AND ${gameNotePassages.textFingerprint} = ${gameNoteEntries.textFingerprint}
-)`;
+/** Legacy Mistral passages stored a bare text fingerprint. Scope new spaces to avoid comparing incompatible vectors. */
+export function passageFingerprintSuffix(embeddingSpace?: string) {
+  return !embeddingSpace || embeddingSpace === "mistral:mistral-embed" ? "" : `:${embeddingSpace}`;
+}
 
 /** Creates the transaction-aware passage store backing the indexing scheduler. */
-export function createNotePassageStore(database: Database): NoteIndexingStore {
+export function createNotePassageStore(
+  database: Database,
+  embeddingSpace?: string,
+): NoteIndexingStore {
+  const suffix = passageFingerprintSuffix(embeddingSpace);
+  const indexed = exists(
+    database
+      .select({ one: sql`1` })
+      .from(gameNotePassages)
+      .where(
+        and(
+          eq(gameNotePassages.gameId, gameNoteEntries.gameId),
+          eq(gameNotePassages.entryId, gameNoteEntries.id),
+          eq(
+            gameNotePassages.textFingerprint,
+            sql`${gameNoteEntries.textFingerprint} || ${suffix}`,
+          ),
+        ),
+      ),
+  );
   async function findEntry(gameId: string, entryId: string): Promise<NoteIndexingEntry | null> {
     const [row] = await database
       .select({
         title: gameNoteEntries.title,
         content: gameNoteEntries.content,
         textFingerprint: gameNoteEntries.textFingerprint,
-        indexed: indexedPassagesExist,
+        indexed,
       })
       .from(gameNoteEntries)
       .where(and(eq(gameNoteEntries.gameId, gameId), eq(gameNoteEntries.id, entryId)));
@@ -55,7 +72,7 @@ export function createNotePassageStore(database: Database): NoteIndexingStore {
           gameId,
           entryId,
           ordinal: passage.ordinal,
-          textFingerprint,
+          textFingerprint: textFingerprint + suffix,
           passageText: passage.text,
           embedding: passage.embedding,
         });
@@ -68,7 +85,7 @@ export function createNotePassageStore(database: Database): NoteIndexingStore {
     return database
       .select({ gameId: gameNoteEntries.gameId, entryId: gameNoteEntries.id })
       .from(gameNoteEntries)
-      .where(sql`NOT ${indexedPassagesExist}`)
+      .where(sql`NOT ${indexed}`)
       .orderBy(desc(gameNoteEntries.updatedAt), asc(gameNoteEntries.id));
   }
 

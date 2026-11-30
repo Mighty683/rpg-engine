@@ -34,12 +34,16 @@ export function validateConfiguration(config: Configuration) {
     if (!Number.isSafeInteger(value) || value <= 0 || value > 2147483647)
       throw new Error(`Invalid database timeout: ${name}`);
   }
-  if (config.agent?.enabled && (!config.agent.apiKey?.trim() || !config.agent.model.trim()))
-    throw new Error("Enabled Agent requires MISTRAL_API_KEY and MISTRAL_MODEL");
-  if (config.agent?.enabled && !config.agent.embeddingModel.trim())
-    throw new Error(
-      "MISTRAL_EMBEDDING_MODEL must be a nonempty model name when the Agent is enabled",
-    );
+  const agent = config.agent;
+  if (agent?.enabled) {
+    const prefix = agent.provider.toUpperCase();
+    if (!agent.apiKey?.trim() || !agent.model.trim())
+      throw new Error(`Enabled Agent requires ${prefix}_API_KEY and ${prefix}_MODEL`);
+    if (!agent.embeddingModel.trim())
+      throw new Error(
+        `${prefix}_EMBEDDING_MODEL must be a nonempty model name when the Agent is enabled`,
+      );
+  }
   if (!config.production) return;
   for (const [name, value] of [
     ["CSRF_SECRET", config.csrfSecret],
@@ -62,12 +66,20 @@ export function createConfiguration(env: NodeJS.ProcessEnv = process.env): Confi
       : proxySetting.split(",").map((value) => value.trim());
   if (env.AGENT_ENABLED && !["true", "false"].includes(env.AGENT_ENABLED))
     throw new Error("AGENT_ENABLED must be true or false");
+  const provider = env.AGENT_PROVIDER ?? "openai";
+  if (provider !== "openai" && provider !== "mistral")
+    throw new Error("AGENT_PROVIDER must be openai or mistral");
+  const prefix = provider.toUpperCase();
   const config: Configuration = {
     agent: {
       enabled: env.AGENT_ENABLED === "true",
-      model: env.MISTRAL_MODEL ?? "mistral-small-2603",
-      embeddingModel: env.MISTRAL_EMBEDDING_MODEL ?? "mistral-embed",
-      apiKey: env.MISTRAL_API_KEY,
+      provider,
+      model:
+        env[`${prefix}_MODEL`] ?? (provider === "openai" ? "gpt-5-mini" : "mistral-small-2603"),
+      embeddingModel:
+        env[`${prefix}_EMBEDDING_MODEL`] ??
+        (provider === "openai" ? "text-embedding-3-small" : "mistral-embed"),
+      apiKey: env[`${prefix}_API_KEY`]?.trim(),
     },
     production,
     development: env.NODE_ENV === "development",

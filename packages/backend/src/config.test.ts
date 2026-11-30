@@ -85,11 +85,32 @@ it.each([
   expect(() => validateConfiguration(config)).toThrow("database timeout");
 });
 
-it("keeps the Agent disabled by default and requires explicit provider settings when enabled", () => {
-  expect(createConfiguration({}).agent?.enabled).toBe(false);
+it("defaults to OpenAI and validates the selected provider's settings", () => {
+  expect(createConfiguration({}).agent).toMatchObject({ enabled: false, provider: "openai" });
   expect(() => createConfiguration({ AGENT_ENABLED: "yes" })).toThrow("AGENT_ENABLED");
-  expect(() => createConfiguration({ AGENT_ENABLED: "true" })).toThrow("MISTRAL_API_KEY");
+  expect(() => createConfiguration({ AGENT_PROVIDER: "other" })).toThrow("AGENT_PROVIDER");
+  expect(() => createConfiguration({ AGENT_ENABLED: "true", MISTRAL_API_KEY: "unused" })).toThrow(
+    "OPENAI_API_KEY",
+  );
   expect(
-    createConfiguration({ AGENT_ENABLED: "true", MISTRAL_API_KEY: "test-only" }).agent?.model,
-  ).toBe("mistral-small-2603");
+    createConfiguration({ AGENT_ENABLED: "true", OPENAI_API_KEY: "test-only" }).agent,
+  ).toMatchObject({
+    provider: "openai",
+    model: "gpt-5-mini",
+    embeddingModel: "text-embedding-3-small",
+  });
+  expect(() => createConfiguration({ AGENT_ENABLED: "true", AGENT_PROVIDER: "mistral" })).toThrow(
+    "MISTRAL_API_KEY",
+  );
+  expect(
+    createConfiguration({
+      AGENT_ENABLED: "true",
+      AGENT_PROVIDER: "mistral",
+      MISTRAL_API_KEY: "test-only",
+    }).agent,
+  ).toMatchObject({
+    provider: "mistral",
+    model: "mistral-small-2603",
+    embeddingModel: "mistral-embed",
+  });
 });

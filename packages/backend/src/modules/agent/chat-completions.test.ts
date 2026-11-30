@@ -1,6 +1,6 @@
 import type { AgentProvider } from "./types.ts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { createMistralProvider } from "./mistral.ts";
+import { createMistralProvider, createOpenAIProvider } from "./chat-completions.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -117,4 +117,43 @@ it.each([
     code: "agent_failed",
     reason: "invalid_provider_response",
   });
+});
+
+it.each([
+  ["gpt-5-mini", "low"],
+  ["gpt-6-luna", "none"],
+])("uses OpenAI completion limits and replays tool results with %s", async (model, effort) => {
+  const fetchChat = vi.fn<typeof fetch>().mockResolvedValue(
+    Response.json({
+      choices: [{ message: { content: "No throws." } }],
+      usage: { prompt_tokens: 50, completion_tokens: 4 },
+    }),
+  );
+  vi.stubGlobal("fetch", fetchChat);
+  const provider = createOpenAIProvider(model, "test-secret");
+  const tools: typeof request.tools = [
+    { name: "read_throws", description: "Read throws", parameters: { type: "object" } },
+  ];
+  expect(await provider.complete({ ...request, tools })).toEqual({
+    text: "No throws.",
+    calls: [],
+    inputTokens: 50,
+    outputTokens: 4,
+  });
+  const [url, options] = fetchChat.mock.calls[0]!;
+  expect(url).toBe("https://api.openai.com/v1/chat/completions");
+  expect(options?.signal).toBe(request.signal);
+  if (typeof options?.body !== "string") throw new Error("Expected a serialized chat request");
+  const body = JSON.parse(options.body);
+  expect(body).toMatchObject({
+    model,
+    max_completion_tokens: 500,
+    parallel_tool_calls: false,
+    store: false,
+    reasoning_effort: effort,
+    tools: [{ type: "function", function: tools[0] }],
+  });
+  expect(body.messages[1]).toEqual({ role: "tool", content: "[]", tool_call_id: "123456789" });
+  expect(body).not.toHaveProperty("max_tokens");
+  expect(body).not.toHaveProperty("temperature");
 });

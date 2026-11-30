@@ -1,8 +1,8 @@
-/** Mistral chat adapter for the GM Agent provider contract. */
+/** Chat Completions adapters for the GM Agent provider contract. */
 import type { AgentMessage, AgentProvider, AgentCall } from "./types.ts";
 import { agentError, agentFailure } from "./errors.ts";
 
-function providerMessage(message: AgentMessage) {
+function providerMessage(message: AgentMessage, mistral: boolean) {
   if (message.role === "assistant" && !message.calls.length)
     return { role: "assistant", content: message.content };
   if (message.role === "assistant")
@@ -18,7 +18,7 @@ function providerMessage(message: AgentMessage) {
   if (message.role === "tool")
     return {
       role: "tool",
-      name: message.name,
+      ...(mistral ? { name: message.name } : {}),
       content: message.content,
       tool_call_id: message.callId,
     };
@@ -42,20 +42,50 @@ function parseCall(value: unknown): AgentCall {
   return { id: value.id, name: value.function.name, arguments: value.function.arguments };
 }
 export function createMistralProvider(model: string, key: string): AgentProvider {
+  return createChatProvider("mistral", model, key);
+}
+
+export function createOpenAIProvider(model: string, key: string): AgentProvider {
+  return createChatProvider("openai", model, key);
+}
+
+function createChatProvider(
+  provider: "openai" | "mistral",
+  model: string,
+  key: string,
+): AgentProvider {
+  const mistral = provider === "mistral";
+  const url = mistral
+    ? "https://api.mistral.ai/v1/chat/completions"
+    : "https://api.openai.com/v1/chat/completions";
+  // Luna requires reasoning to be disabled for function tools on Chat Completions.
+  const reasoningEffort = { "gpt-5-mini": "low", "gpt-6-luna": "none" } as const;
+  const effort = Object.hasOwn(reasoningEffort, model)
+    ? reasoningEffort[model as keyof typeof reasoningEffort]
+    : undefined;
   return {
     async complete({ messages, tools, maxOutputTokens, signal }) {
-      const response = await fetch("https://api.mistral.ai/v1/chat/completions", {
+      const response = await fetch(url, {
         method: "POST",
         signal,
         redirect: "error",
         headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
-          messages: messages.map(providerMessage),
-          tools: tools.map((tool) => ({ type: "function", function: tool })),
-          parallel_tool_calls: false,
-          max_tokens: maxOutputTokens,
-          temperature: 0,
+          messages: messages.map((message) => providerMessage(message, mistral)),
+          ...(mistral || tools.length
+            ? {
+                tools: tools.map((tool) => ({ type: "function", function: tool })),
+                parallel_tool_calls: false,
+              }
+            : {}),
+          ...(mistral
+            ? { max_tokens: maxOutputTokens, temperature: 0 }
+            : {
+                max_completion_tokens: maxOutputTokens,
+                store: false,
+                reasoning_effort: effort,
+              }),
         }),
       }).catch(() => {
         throw agentError("agent_unavailable");
