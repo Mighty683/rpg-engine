@@ -18,6 +18,7 @@
     "@nuxt/ui": "4.12.0",
     "@rpg-engine/api-schema": "workspace:*",
     "@tanstack/vue-query": "^5.106.0",
+    "markdown-it": "14.3.3",
     "tailwindcss": "4.3.4",
     "vee-validate": "^4.15.1",
     "vue": "3.5.44",
@@ -27,6 +28,7 @@
   "devDependencies": {
     "@eslint/css": "^2.0.1",
     "@histoire/plugin-vue": "1.0.0-beta.1",
+    "@types/markdown-it": "14.2.0",
     "@types/node": "26.6.6",
     "@typescript-eslint/parser": "^8.74.0",
     "@vitejs/plugin-vue": "6.0.10",

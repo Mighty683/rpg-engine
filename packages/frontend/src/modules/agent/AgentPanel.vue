@@ -3,6 +3,7 @@ import { tr } from "../../shared/i18n";
 import SkeletonBlock from "../../shared/design-system/base/SkeletonBlock.vue";
 import SkeletonRegion from "../../shared/design-system/base/SkeletonRegion.vue";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
+import AgentMarkdown from "./AgentMarkdown.vue";
 import type { ChatMessage } from "./types";
 
 const props = defineProps<{
@@ -86,13 +87,19 @@ function onScroll() {
           {{ tr("ui.toolValue1", { value1: message.text }) }}
         </p>
         <p
-          v-else-if="!message.roll"
-          class="max-w-[90%] whitespace-pre-wrap break-words rounded-panel px-small py-tight"
-          :class="message.role === 'user' ? 'bg-primary text-inverted' : 'bg-elevated'"
+          v-else-if="message.role === 'user'"
+          class="max-w-[90%] whitespace-pre-wrap break-words rounded-panel bg-primary px-small py-tight text-inverted"
         >
-          <span class="sr-only">{{ message.role === "user" ? tr("ui.you") : tr("ui.agent") }}</span>
+          <span class="sr-only">{{ tr("ui.you") }}</span>
           {{ message.text }}
         </p>
+        <div
+          v-else-if="!message.roll"
+          class="min-w-0 max-w-[90%] rounded-panel bg-elevated px-small py-tight"
+        >
+          <span class="sr-only">{{ tr("ui.agent") }}</span>
+          <AgentMarkdown :text="message.text" />
+        </div>
         <slot name="after-message" :message="message" />
       </div>
     </div>
