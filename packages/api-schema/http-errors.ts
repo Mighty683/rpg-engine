@@ -95,6 +95,10 @@ const create = { ERR01: "id_conflict" };
 const invitation = { ERR01: "conflict" };
 const game = "/api/games/:gameId";
 const operations: Record<string, CodeMap> = {
+  "POST /api/mcp": { ERR01: "unauthorized" },
+  "GET /api/account/mcp-keys": { ERR01: "unauthorized" },
+  "POST /api/account/mcp-keys": { ERR01: "unauthorized" },
+  "DELETE /api/account/mcp-keys/:keyId": { ERR01: "unauthorized" },
   [`GET ${game}/agent/status`]: { ERR01: "not_found" },
   "GET /api/library/class": { ERR01: "database_busy" },
   [`GET ${game}/classes`]: { ERR01: "not_found" },

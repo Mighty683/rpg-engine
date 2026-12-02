@@ -5,6 +5,8 @@ import type {
   GameActor,
   GameAccess,
   DatabaseExecutor,
+  GmGamePage,
+  GmGamesCursor,
 } from "./types.ts";
 import { randomUUID } from "node:crypto";
 import type { Database, DatabaseTransaction } from "../../database/types.ts";
@@ -110,6 +112,38 @@ export async function listActorGames(database: Database, actor: GameActor) {
     )
     .orderBy(desc(games.createdAt), desc(games.id));
   return result.map((entry) => ({ ...presentGame(entry), role: entry.role }));
+}
+
+/** Page current GM games with PostgreSQL timestamp precision at the cursor boundary. */
+export async function listGmGames(
+  database: Database,
+  actor: GameActor,
+  cursor: GmGamesCursor | null,
+): Promise<GmGamePage> {
+  const pageSize = 50;
+  const rows = await database
+    .select({
+      ...gameFields,
+      cursorCreatedAt: sql<string>`to_char(${games.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    })
+    .from(games)
+    .where(
+      and(
+        eq(games.systemId, "fabula-ultima"),
+        eq(games.gmAccountId, actor.accountId),
+        cursor
+          ? sql`(${games.createdAt}, ${games.id}) < (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)`
+          : undefined,
+      ),
+    )
+    .orderBy(desc(games.createdAt), desc(games.id))
+    .limit(pageSize + 1);
+  const page = rows.slice(0, pageSize);
+  const last = page.at(-1);
+  return {
+    games: page.map((row) => ({ ...presentGame(row), role: "GM" })),
+    next: rows.length > pageSize && last ? { createdAt: last.cursorCreatedAt, id: last.id } : null,
+  };
 }
 
 export async function getActorGame(database: Database, actor: GameActor, gameId: string) {

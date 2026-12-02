@@ -44,7 +44,7 @@ export function throwsController(services: {
 }) {
   return Controller()
     .prefix("games/:gameId/throws")
-    .handler(async (request) => {
+    .handler(async (request): Promise<ThrowContext> => {
       if (request.method !== "GET") services.auth.requireWriteOrigin(request);
       const actor = await services.auth.requireActor(request);
       const gameId = routeId(request.params.gameId);

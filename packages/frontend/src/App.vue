@@ -23,6 +23,11 @@ const loading = ref(true);
 const sessionError = ref("");
 const accountItems = computed<DropdownMenuItem[]>(() => [
   { label: account.value?.username ?? "", type: "label" },
+  {
+    label: tr("accountSettings.title"),
+    to: "/account/settings",
+    "data-testid": "open-account-settings",
+  },
   { label: tr("ui.signOut"), color: "error", "data-testid": "sign-out", onSelect: signOut },
 ]);
 

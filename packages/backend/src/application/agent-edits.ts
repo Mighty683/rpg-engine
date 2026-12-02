@@ -1,4 +1,4 @@
-import type { AgentAction, AgentToolFactory } from "../modules/agent/types.ts";
+import type { AgentAction, AgentToolFactory, ContextualAgentTool } from "../modules/agent/types.ts";
 import type { ObjectInputSchema } from "../shared/validation/types.ts";
 
 const integer = { type: "integer", minimum: 0, maximum: 2147483647 };
@@ -22,7 +22,7 @@ const missing = {
 type CharacterEdit = Extract<AgentAction, { kind: "edit_character" }>;
 type NpcEdit = Extract<AgentAction, { kind: "edit_npc" }>;
 
-export const createEditTools: AgentToolFactory = (ctx) => [
+export const agentEditTools: ContextualAgentTool[] = [
   {
     name: "prepare_character_edit",
     description:
@@ -34,7 +34,7 @@ export const createEditTools: AgentToolFactory = (ctx) => [
       baseDice,
       resources: fields({ hp: integer, mp: integer, ip: integer, fabula: integer }),
     }),
-    async execute(args) {
+    async execute(args, ctx) {
       const person = ctx.table.party.find((member) => member.id === args.id);
       if (!person) return missing;
       const record = await ctx.characters.getWorkspaceCharacter(ctx.actor, ctx.gameId, person.id);
@@ -68,7 +68,7 @@ export const createEditTools: AgentToolFactory = (ctx) => [
       magicDefense: integer,
       notes: { type: "string", maxLength: 2000 },
     }),
-    async execute(args) {
+    async execute(args, ctx) {
       if (!ctx.table.npcs.some((npc) => npc.id === args.id)) return missing;
       const [npc] = await ctx.npcs.read(ctx.actor, ctx.gameId, String(args.id));
       if (npc?.view !== "gm") return missing;
@@ -104,3 +104,6 @@ export const createEditTools: AgentToolFactory = (ctx) => [
     },
   },
 ];
+
+export const createEditTools: AgentToolFactory = (ctx) =>
+  agentEditTools.map((tool) => ({ ...tool, execute: (args) => tool.execute(args, ctx) }));

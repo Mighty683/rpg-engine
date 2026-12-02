@@ -1,9 +1,18 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { npcAttacks, npcCreateRequests, npcs } from "../../database/schema.ts";
 import { transaction } from "../../database/transaction.ts";
-import type { DatabaseTransaction } from "../../database/types.ts";
+import type { DatabaseTransaction, MutationTransaction } from "../../database/types.ts";
 import type { GameActor } from "../games/types.ts";
-import type { NpcWrite, NpcsService, NpcRow, NpcAttackRow, NpcDependencies } from "./types.ts";
+import type { GameEvents } from "../events/types.ts";
+import type {
+  NpcWrite,
+  NpcsService,
+  NpcRow,
+  NpcAttackRow,
+  NpcDependencies,
+  NpcProfileChanges,
+} from "./types.ts";
+import { parseNpcWrite } from "./contract.ts";
 
 const fail = (code: string) => Object.assign(new Error(code), { code });
 
@@ -121,6 +130,62 @@ function sameBody(a: unknown, b: NpcWrite) {
     );
   return canonical(a) === canonical(b);
 }
+async function finishNpcWrite(
+  { tx, afterCommit }: MutationTransaction,
+  events: GameEvents,
+  gameId: string,
+  id: string,
+  attacks: NpcWrite["attacks"],
+) {
+  await replaceAttacks(tx, id, attacks);
+  const [saved] = await getRows(tx, gameId, id);
+  afterCommit(() => events.publishGameEvent(gameId, { type: "npcs" }));
+  return present(saved!.row, saved!.attacks, "GM");
+}
+
+async function saveNpcUpdate(
+  scope: MutationTransaction,
+  events: GameEvents,
+  gameId: string,
+  id: string,
+  expectedRevision: number,
+  npc: NpcWrite,
+) {
+  await scope.tx
+    .update(npcs)
+    .set({ ...values(npc), revision: expectedRevision + 1, updatedAt: new Date() })
+    .where(and(eq(npcs.id, id), eq(npcs.gameId, gameId)));
+  return finishNpcWrite(scope, events, gameId, id, npc.attacks);
+}
+
+/** Applies an agent profile patch under the caller's GM game lock. */
+export async function applyNpcProfileChanges(
+  scope: MutationTransaction,
+  events: GameEvents,
+  gameId: string,
+  id: string,
+  expectedRevision: number,
+  changes: NpcProfileChanges,
+) {
+  const [current] = await getRows(scope.tx, gameId, id);
+  if (!current) throw fail("not_found");
+  if (current.row.revision !== expectedRevision) throw fail("stale_revision");
+  const record = present(current.row, current.attacks, "GM");
+  if (record?.view !== "gm") throw fail("not_found");
+  const {
+    id: _id,
+    view: _view,
+    revision: _revision,
+    createdAt: _created,
+    updatedAt: _updated,
+    ...profile
+  } = record;
+  const merged = parseNpcWrite({ ...profile, ...changes });
+  if (sameBody(profile, merged)) return expectedRevision;
+  await saveNpcUpdate(scope, events, gameId, id, expectedRevision, merged);
+  return expectedRevision + 1;
+}
+
 export function createNpcsService({
   database,
   gameAccessFor,
@@ -152,7 +217,7 @@ export function createNpcsService({
     return transaction(database, async (tx, afterCommit) => {
       const access = await gameAccessFor(tx).lockGame(actor, gameId);
       if (access.role !== "GM") throw fail("forbidden");
-      let created = false;
+      const scope = { tx, afterCommit };
       if (expectedRevision === undefined) {
         const [receipt] = await tx
           .select()
@@ -168,7 +233,7 @@ export function createNpcsService({
             throw fail("id_conflict");
           const [existing] = await getRows(tx, gameId, receipt.npcId);
           if (!existing) throw fail("not_found");
-          return { npc: present(existing.row, existing.attacks, "GM"), created };
+          return { npc: present(existing.row, existing.attacks, "GM"), created: false };
         }
         const inserted = await tx
           .insert(npcs)
@@ -183,20 +248,15 @@ export function createNpcsService({
           npcId: id,
           requestBody: npc,
         });
-        created = true;
-      } else {
-        const [current] = await getRows(tx, gameId, id);
-        if (!current) throw fail("not_found");
-        if (current.row.revision !== expectedRevision) throw fail("stale_revision");
-        await tx
-          .update(npcs)
-          .set({ ...values(npc), revision: expectedRevision + 1, updatedAt: new Date() })
-          .where(and(eq(npcs.id, id), eq(npcs.gameId, gameId)));
+        return { npc: await finishNpcWrite(scope, events, gameId, id, npc.attacks), created: true };
       }
-      await replaceAttacks(tx, id, npc.attacks);
-      const [saved] = await getRows(tx, gameId, id);
-      afterCommit(() => events.publishGameEvent(gameId, { type: "npcs" }));
-      return { npc: present(saved!.row, saved!.attacks, "GM"), created };
+      const [current] = await getRows(tx, gameId, id);
+      if (!current) throw fail("not_found");
+      if (current.row.revision !== expectedRevision) throw fail("stale_revision");
+      return {
+        npc: await saveNpcUpdate(scope, events, gameId, id, expectedRevision, npc),
+        created: false,
+      };
     });
   }
   async function remove(actor: GameActor, gameId: string, id: string, expectedRevision: number) {

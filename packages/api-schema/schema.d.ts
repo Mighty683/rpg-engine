@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a Streamable HTTP MCP message
+         * @description Send one JSON-RPC message with Accept allowing application/json and text/event-stream. The server advertises current tool argument schemas through tools/list. Game authority is resolved for each tool call. Application failures are returned as tool errors.
+         */
+        post: operations["callGameTableMcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/games/{gameId}/agent/status": {
         parameters: {
             query?: never;
@@ -250,6 +270,49 @@ export interface paths {
         /** Sign out */
         post: operations["signOut"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/mcp-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the current account's active MCP API keys */
+        get: operations["listMcpApiKeys"];
+        put?: never;
+        /**
+         * Generate an MCP API key for the current account
+         * @description Requires the application Origin. Review the active key list before retrying an uncertain creation.
+         */
+        post: operations["createMcpApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/mcp-keys/{keyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                keyId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an MCP API key owned by the current account
+         * @description Requires the application Origin. Revoking an already revoked owned key succeeds.
+         */
+        delete: operations["revokeMcpApiKey"];
         options?: never;
         head?: never;
         patch?: never;
@@ -776,6 +839,29 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        McpMessage: {
+            /** @constant */
+            jsonrpc: "2.0";
+            id?: string | number;
+            method: string;
+            params?: Record<string, never>;
+        };
+        McpResult: {
+            /** @constant */
+            jsonrpc: "2.0";
+            id: string | number;
+            result: Record<string, never>;
+        };
+        McpError: {
+            /** @constant */
+            jsonrpc: "2.0";
+            id?: string | number | null;
+            error: {
+                code: number;
+                message: string;
+                data?: unknown;
+            };
+        };
         AgentStatus: {
             available: boolean;
             busy: boolean;
@@ -953,6 +1039,11 @@ export interface components {
                     [key: string]: string;
                 };
             };
+        };
+        McpApiKey: {
+            id: components["schemas"]["Id"];
+            /** Format: date-time */
+            createdAt: string;
         };
         Account: {
             id: components["schemas"]["Id"];
@@ -1770,6 +1861,102 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    callGameTableMcp: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for 2026 requests and for 2025 requests following initialization. */
+                "MCP-Protocol-Version"?: string;
+                /** @description Required for 2026 requests. Mirrors the JSON-RPC method. */
+                "Mcp-Method"?: string;
+                /** @description Required on 2026 tools/call requests. Mirrors the tool name. */
+                "Mcp-Name"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpMessage"];
+            };
+        };
+        responses: {
+            /** @description JSON-RPC result or error. Legacy requests may use request-scoped event-stream framing. Tool failures can be represented in a result with isError. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpResult"] | components["schemas"]["McpError"];
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Notification accepted with no response body. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid JSON-RPC message, unsupported protocol version, or invalid protocol metadata. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpError"] | components["schemas"]["Error"];
+                };
+            };
+            /** @description A valid active MCP API key is required. */
+            401: {
+                headers: {
+                    /** @example Bearer */
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Supplied Origin or Host is disallowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The requested JSON-RPC method is unavailable for the 2026 protocol. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpError"];
+                };
+            };
+            /** @description The Accept header does not advertise the required response media types. */
+            406: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            413: components["responses"]["PayloadTooLarge"];
+            /** @description The request must use application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["ServerError"];
+            503: components["responses"]["DatabaseUnavailable"];
+        };
+    };
     getGameAgentStatus: {
         parameters: {
             query?: {
@@ -2262,6 +2449,92 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["ServerError"];
+            503: components["responses"]["DatabaseUnavailable"];
+        };
+    };
+    listMcpApiKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active key metadata ordered by newest creation time, then ID. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        keys: components["schemas"]["McpApiKey"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["ServerError"];
+            503: components["responses"]["DatabaseUnavailable"];
+        };
+    };
+    createMcpApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created key metadata and the bearer secret, returned once. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        key: components["schemas"]["McpApiKey"];
+                        /** Format: password */
+                        secret: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["ServerError"];
+            503: components["responses"]["DatabaseUnavailable"];
+        };
+    };
+    revokeMcpApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                keyId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key is revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
             500: components["responses"]["ServerError"];
             503: components["responses"]["DatabaseUnavailable"];
         };

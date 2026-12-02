@@ -16,6 +16,8 @@
     "test:mutation": "stryker run"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "@rpg-engine/api-schema": "workspace:*",
     "ajv": "8.20.0",
     "argon2": "0.44.0",

@@ -27,7 +27,7 @@ export function gameNotesController(services: {
 }) {
   return Controller()
     .prefix("games/:gameId/notes")
-    .handler(async (request) => {
+    .handler(async (request): Promise<Context> => {
       if (request.method !== "GET") services.auth.requireWriteOrigin(request);
       const actor = await services.auth.requireActor(request);
       const gameId = routeId(request.params.gameId);

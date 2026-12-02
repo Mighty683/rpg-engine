@@ -5,6 +5,8 @@ BEGIN;
 GRANT USAGE ON SCHEMA :"app_schema" TO :"app_role";
 GRANT SELECT, INSERT ON :"app_schema".accounts TO :"app_role";
 GRANT SELECT, INSERT, DELETE ON :"app_schema".sessions TO :"app_role";
+GRANT SELECT, INSERT, UPDATE (revoked_at) ON :"app_schema".mcp_api_keys TO :"app_role";
+GRANT SELECT, INSERT, DELETE, UPDATE (applied_at, receipt) ON :"app_schema".mcp_action_proposals TO :"app_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON :"app_schema".sign_in_attempts TO :"app_role";
 -- UPDATE on games is also required for SELECT FOR UPDATE in the game lock.
 GRANT SELECT, INSERT, UPDATE ON :"app_schema".games TO :"app_role";

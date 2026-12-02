@@ -28,7 +28,93 @@ tags:
   - { name: Events, description: Live game updates. }
   - { name: Class catalog, description: Library templates and game-local definitions. }
   - { name: Agent, description: GM game table chat. }
+  - { name: Game Table MCP, description: API-key access to the game table from an external client. }
 paths:
+  /api/mcp:
+    description: >-
+      The endpoint accepts POST only. Standalone GET and DELETE return 405 with Allow set to POST.
+    post:
+      operationId: callGameTableMcp
+      x-error-codes:
+        ERR01: unauthorized
+      summary: Send a Streamable HTTP MCP message
+      tags: [Game Table MCP]
+      description: >-
+        Send one JSON-RPC message with Accept allowing application/json and text/event-stream.
+        The server advertises current tool argument schemas through tools/list. Game authority is
+        resolved for each tool call. Application failures are returned as tool errors.
+      externalDocs:
+        url: https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
+      security:
+        - mcpBearer: []
+      parameters:
+        - name: MCP-Protocol-Version
+          in: header
+          description: Required for 2026 requests and for 2025 requests following initialization.
+          schema: { type: string }
+        - name: Mcp-Method
+          in: header
+          description: Required for 2026 requests. Mirrors the JSON-RPC method.
+          schema: { type: string }
+        - name: Mcp-Name
+          in: header
+          description: Required on 2026 tools/call requests. Mirrors the tool name.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/McpMessage" }
+      responses:
+        "200":
+          description: JSON-RPC result or error. Legacy requests may use request-scoped event-stream framing. Tool failures can be represented in a result with isError.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/McpResult"
+                  - $ref: "#/components/schemas/McpError"
+            text/event-stream:
+              schema: { type: string }
+        "202":
+          description: Notification accepted with no response body.
+        "400":
+          description: Invalid JSON-RPC message, unsupported protocol version, or invalid protocol metadata.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/McpError"
+                  - $ref: "#/components/schemas/Error"
+        "401":
+          description: A valid active MCP API key is required.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string }
+              example: Bearer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: Supplied Origin or Host is disallowed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: The requested JSON-RPC method is unavailable for the 2026 protocol.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpError" }
+        "406":
+          description: The Accept header does not advertise the required response media types.
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415":
+          description: The request must use application/json.
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
   /api/games/{gameId}/agent/status:
     parameters:
       - $ref: "#/components/parameters/gameId"
@@ -631,6 +717,97 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "503": { $ref: "#/components/responses/DatabaseUnavailable" }
         "500": { $ref: "#/components/responses/ServerError" }
+  /api/account/mcp-keys:
+    get:
+      operationId: listMcpApiKeys
+      x-error-codes:
+        ERR01: unauthorized
+      tags:
+        - Authentication
+      summary: List the current account's active MCP API keys
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Active key metadata ordered by newest creation time, then ID.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                additionalProperties: false
+                properties:
+                  keys:
+                    type: array
+                    items: { $ref: "#/components/schemas/McpApiKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+    post:
+      operationId: createMcpApiKey
+      x-error-codes:
+        ERR01: unauthorized
+      tags:
+        - Authentication
+      summary: Generate an MCP API key for the current account
+      description: Requires the application Origin. Review the active key list before retrying an uncertain creation.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "201":
+          description: Created key metadata and the bearer secret, returned once.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key, secret]
+                additionalProperties: false
+                properties:
+                  key: { $ref: "#/components/schemas/McpApiKey" }
+                  secret:
+                    type: string
+                    format: password
+                    pattern: "^rpg_mcp_[A-Za-z0-9_-]{43}$"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+  /api/account/mcp-keys/{keyId}:
+    parameters:
+      - name: keyId
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/Id" }
+    delete:
+      operationId: revokeMcpApiKey
+      x-error-codes:
+        ERR01: unauthorized
+      tags:
+        - Authentication
+      summary: Revoke an MCP API key owned by the current account
+      description: Requires the application Origin. Revoking an already revoked owned key succeeds.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "204":
+          description: The key is revoked.
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
   /api/rpg-systems:
     get:
       operationId: listSystems
@@ -2014,6 +2191,10 @@ paths:
         "500": { $ref: "#/components/responses/ServerError" }
 components:
   securitySchemes:
+    mcpBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: RPG Engine MCP API key
     sessionCookie: { type: apiKey, in: cookie, name: rpg_session }
     csrfToken:
       type: apiKey
@@ -2192,6 +2373,36 @@ components:
     NoStore:
       schema: { type: string, const: no-store }
   schemas:
+    McpMessage:
+      type: object
+      required: [jsonrpc, method]
+      properties:
+        jsonrpc: { const: "2.0" }
+        id: { type: [string, integer] }
+        method: { type: string }
+        params: { type: object }
+    McpResult:
+      type: object
+      required: [jsonrpc, id, result]
+      additionalProperties: false
+      properties:
+        jsonrpc: { const: "2.0" }
+        id: { type: [string, integer] }
+        result: { type: object }
+    McpError:
+      type: object
+      required: [jsonrpc, error]
+      additionalProperties: false
+      properties:
+        jsonrpc: { const: "2.0" }
+        id: { type: [string, integer, "null"] }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: integer }
+            message: { type: string }
+            data: {}
     AgentStatus:
       type: object
       required: [available, busy, turns, nextBefore]
@@ -2617,6 +2828,13 @@ components:
             fields:
               type: object
               additionalProperties: { type: string }
+    McpApiKey:
+      type: object
+      required: [id, createdAt]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        createdAt: { type: string, format: date-time }
     Account:
       type: object
       required:

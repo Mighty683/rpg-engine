@@ -49,7 +49,7 @@ function requestError(error: unknown): never {
 export function classLibraryController(auth: AuthService, catalog: ClassCatalogService) {
   return Controller()
     .prefix("library/class")
-    .handler(async (request) => {
+    .handler(async (request): Promise<GameActor> => {
       if (request.method !== "GET") auth.requireWriteOrigin(request);
       return auth.requireActor(request);
     })
@@ -92,7 +92,7 @@ export function gameClassesController(
 ) {
   return Controller()
     .prefix("games/:gameId/classes")
-    .handler(async (request) => {
+    .handler(async (request): Promise<GameContext> => {
       if (request.method !== "GET") auth.requireWriteOrigin(request);
       return {
         actor: await auth.requireActor(request),

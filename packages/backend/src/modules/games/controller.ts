@@ -8,7 +8,7 @@ import { routeId } from "../../shared/http/route-id.ts";
 export function gamesController(services: { auth: AuthService; games: GamesService }) {
   return Controller()
     .prefix("games")
-    .handler(async (request) => {
+    .handler(async (request): Promise<GameActor> => {
       if (request.method !== "GET") services.auth.requireWriteOrigin(request);
       return services.auth.requireActor(request);
     })

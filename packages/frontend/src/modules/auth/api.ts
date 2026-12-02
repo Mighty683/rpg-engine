@@ -1,5 +1,6 @@
-import { publicRequest } from "../../shared/api";
+import { publicRequest, request } from "../../shared/api";
 import type { Account } from "./types";
+import type { operations } from "@rpg-engine/api-schema";
 
 function authRequest<T>(path: string, body?: Record<string, string>): Promise<T> {
   return publicRequest<T>(
@@ -20,4 +21,15 @@ export const authApi = {
   register: (username: string, password: string) =>
     authRequest<{ account: Account }>("register", { username, password }),
   logout: () => authRequest<{ ok: true }>("logout", {}),
+  listMcpKeys: () =>
+    request<operations["listMcpApiKeys"]["responses"][200]["content"]["application/json"]>(
+      "/api/account/mcp-keys",
+    ),
+  issueMcpKey: () =>
+    request<operations["createMcpApiKey"]["responses"][201]["content"]["application/json"]>(
+      "/api/account/mcp-keys",
+      { method: "POST" },
+    ),
+  revokeMcpKey: (id: string) =>
+    request<void>(`/api/account/mcp-keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

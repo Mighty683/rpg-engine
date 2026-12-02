@@ -1,8 +1,9 @@
 import type { ApiSchema } from "@rpg-engine/api-schema";
 import type { ObjectInputSchema } from "../../shared/validation/types.ts";
+import type { Actor } from "../auth/types.ts";
 import type { GameActor } from "../games/types.ts";
 import type { CharacterChanges, CharactersService, PartyCharacter } from "../characters/types.ts";
-import type { NpcWrite, NpcRecord, NpcsService } from "../npcs/types.ts";
+import type { NpcProfileChanges, NpcRecord, NpcsService } from "../npcs/types.ts";
 import type { CreateThrowInput, ThrowRecord, ThrowsService } from "../throws/types.ts";
 import type { GameNotesRetrieval } from "../game-notes/types.ts";
 
@@ -20,7 +21,7 @@ export type AgentAction =
       kind: "edit_npc";
       npcId: string;
       expectedRevision: number;
-      changes: Partial<Omit<NpcWrite, "visibility" | "attacks">>;
+      changes: NpcProfileChanges;
     };
 export type AgentTurnInput = ApiSchema["AgentTurnInput"];
 type AgentTurn = {
@@ -36,12 +37,13 @@ type AgentHistoryTurn = Omit<AgentTurn, "action"> & {
 };
 type AgentHistoryPage = { turns: AgentHistoryTurn[]; nextBefore: string | null };
 type AgentPageQuery = { before: string | null; limit: number };
-export type AgentContext = { actor: GameActor; gameId: string };
-export type AgentRunContext = AgentContext & {
+export type AgentContext = { actor: Actor; gameId: string };
+export type AgentCallScope = { actor: GameActor; gameId: string } & {
   requestId?: string;
   reauthorize(): Promise<void>;
   signal: AbortSignal;
 };
+export type AgentRunContext = AgentCallScope & AgentContext;
 export interface AgentHistory {
   page(context: AgentContext, query: AgentPageQuery): Promise<AgentHistoryPage>;
   append(
@@ -88,6 +90,9 @@ export interface AgentToolResult {
 export interface AgentTool extends AgentToolDefinition {
   execute(args: Record<string, unknown>): Promise<AgentToolResult>;
 }
+export interface ContextualAgentTool extends AgentToolDefinition {
+  execute(args: Record<string, unknown>, context: AgentToolContext): Promise<AgentToolResult>;
+}
 export interface AgentTable {
   party: PartyCharacter[];
   npcs: NpcRecord[];
@@ -99,7 +104,7 @@ export interface AgentReadDependencies {
   /** Read-only GM notebook retrieval for the search_notes and get_notes tools. */
   notes: GameNotesRetrieval;
 }
-export interface AgentToolContext extends AgentRunContext, AgentReadDependencies {
+export interface AgentToolContext extends AgentCallScope, AgentReadDependencies {
   message: string;
   table: AgentTable;
   visibleThrows(): Promise<ThrowRecord[]>;

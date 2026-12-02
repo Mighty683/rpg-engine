@@ -1,6 +1,6 @@
 import type { MembershipOwnershipFactory } from "../players/types.ts";
 import type { FabulaSheet } from "../fabula/types.ts";
-import type { GameAccessFactory, GameActor } from "../games/types.ts";
+import type { GameAccess, GameAccessFactory, GameActor } from "../games/types.ts";
 import type { GameEvents } from "../events/types.ts";
 import { transaction } from "../../database/transaction.ts";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -12,7 +12,7 @@ import {
   characterEquipment,
   characterFields,
 } from "../../database/schema.ts";
-import type { Database, DatabaseTransaction } from "../../database/types.ts";
+import type { Database, DatabaseTransaction, MutationTransaction } from "../../database/types.ts";
 import { defaultSheet, mergeSheet } from "../fabula/rules.ts";
 
 import { loadWorkspaceRecord, present, sheetSequential } from "./service.ts";
@@ -223,89 +223,106 @@ export async function updateWorkspaceCharacter(
   expected: number,
   changes: CharacterChanges,
 ) {
-  return transaction(database, async (c, afterCommit) => {
-    const access = await gameAccessFor(c).lockGame(actor, gameId);
-    const found = {
-      rows: await c
-        .select(characterFields)
-        .from(characters)
-        .where(and(eq(characters.gameId, gameId), eq(characters.id, id)))
-        .for("update"),
-    };
-    const r = found.rows[0];
-    if (!r) throw fail("not_found");
-    if (!canEditCharacter(access, r.player_id)) throw fail("forbidden");
-    if (r.revision !== expected) throw fail("stale_revision");
-    const current = await sheetSequential(c, r);
-    const { progression: progressionChanges, ...sheetChanges } = changes;
-    const s =
-      progressionChanges && !Object.keys(sheetChanges).length
-        ? current
-        : mergeSheet(current, sheetChanges);
-    const previous = (await managedAllocations(c, [r.id])).get(r.id);
-    const before = progressionFor(r, previous);
-    const updated = progressionChanges
-      ? await applyProgression(c, gameId, r.id, before, progressionChanges)
-      : { progression: before, allocation: previous };
-    const { current: expCurrent, total: expTotal } = updated.progression.experience;
-    const allocationsChanged =
-      JSON.stringify(before.classLevels) !== JSON.stringify(updated.progression.classLevels) ||
-      JSON.stringify(before.skillRanks) !== JSON.stringify(updated.progression.skillRanks);
-    if (
-      !allocationsChanged &&
-      r.exp_current === expCurrent &&
-      r.exp_total === expTotal &&
-      JSON.stringify(s) === JSON.stringify(current)
-    ) {
-      return present(r, current, true, previous);
-    }
-    if (allocationsChanged && updated.allocation)
-      await replaceManagedAllocation(c, gameId, r.id, updated.allocation);
-    const [persisted] = await c
-      .update(characters)
-      .set({
-        name: s.name,
-        theme: s.theme,
-        level: s.level,
-        dexDie: s.baseDice.DEX,
-        insDie: s.baseDice.INS,
-        migDie: s.baseDice.MIG,
-        wlpDie: s.baseDice.WLP,
-        expCurrent,
-        expTotal,
-        currentHp: s.resources.hp,
-        currentMp: s.resources.mp,
-        currentIp: s.resources.ip,
-        fabulaPoints: s.resources.fabula,
-        maxHpOverride: s.overrides.maxHp,
-        maxMpOverride: s.overrides.maxMp,
-        maxIpOverride: s.overrides.maxIp,
-        defenseOverride: s.overrides.defense,
-        magicDefenseOverride: s.overrides.magicDefense,
-        initiativeOverride: s.overrides.initiative,
-        revision: sql`${characters.revision}+1`,
-        updatedAt: sql`now()`,
-      })
-      .where(
-        and(
-          eq(characters.id, id),
-          eq(characters.gameId, gameId),
-          eq(characters.revision, expected),
-        ),
-      )
-      .returning(characterFields);
-    if ("classes" in changes) await replaceNamedEntries(c, characterClasses, id, s.classes);
-    if ("skills" in changes) await replaceNamedEntries(c, characterSkills, id, s.skills);
-    if ("equipment" in changes) {
-      await c.delete(characterEquipment).where(eq(characterEquipment.characterId, id));
-      for (const [index, entry] of s.equipment.entries())
-        await c.insert(characterEquipment).values(equipmentToRow(id, index + 1, entry));
-    }
-    const out = present(persisted!, s, true, updated.allocation);
-    afterCommit(() => events.publishGameEvent(gameId, { type: "sheet", characterId: r.id }));
-    afterCommit(() => events.publishGameEvent(gameId, { type: "roster" }));
-    return out;
+  return transaction(database, async (tx, afterCommit) => {
+    const access = await gameAccessFor(tx).lockGame(actor, gameId);
+    return updateWorkspaceCharacterInTransaction(
+      events,
+      { tx, afterCommit },
+      access,
+      gameId,
+      id,
+      expected,
+      changes,
+    );
   });
+}
+
+/** Updates a sheet under the caller's game lock and defers publication until commit. */
+export async function updateWorkspaceCharacterInTransaction(
+  events: GameEvents,
+  { tx: c, afterCommit }: MutationTransaction,
+  access: GameAccess,
+  gameId: string,
+  id: string,
+  expected: number,
+  changes: CharacterChanges,
+) {
+  const found = {
+    rows: await c
+      .select(characterFields)
+      .from(characters)
+      .where(and(eq(characters.gameId, gameId), eq(characters.id, id)))
+      .for("update"),
+  };
+  const r = found.rows[0];
+  if (!r) throw fail("not_found");
+  if (!canEditCharacter(access, r.player_id)) throw fail("forbidden");
+  if (r.revision !== expected) throw fail("stale_revision");
+  const current = await sheetSequential(c, r);
+  const { progression: progressionChanges, ...sheetChanges } = changes;
+  const s =
+    progressionChanges && !Object.keys(sheetChanges).length
+      ? current
+      : mergeSheet(current, sheetChanges);
+  const previous = (await managedAllocations(c, [r.id])).get(r.id);
+  const before = progressionFor(r, previous);
+  const updated = progressionChanges
+    ? await applyProgression(c, gameId, r.id, before, progressionChanges)
+    : { progression: before, allocation: previous };
+  const { current: expCurrent, total: expTotal } = updated.progression.experience;
+  const allocationsChanged =
+    JSON.stringify(before.classLevels) !== JSON.stringify(updated.progression.classLevels) ||
+    JSON.stringify(before.skillRanks) !== JSON.stringify(updated.progression.skillRanks);
+  if (
+    !allocationsChanged &&
+    r.exp_current === expCurrent &&
+    r.exp_total === expTotal &&
+    JSON.stringify(s) === JSON.stringify(current)
+  ) {
+    return present(r, current, true, previous);
+  }
+  if (allocationsChanged && updated.allocation)
+    await replaceManagedAllocation(c, gameId, r.id, updated.allocation);
+  const [persisted] = await c
+    .update(characters)
+    .set({
+      name: s.name,
+      theme: s.theme,
+      level: s.level,
+      dexDie: s.baseDice.DEX,
+      insDie: s.baseDice.INS,
+      migDie: s.baseDice.MIG,
+      wlpDie: s.baseDice.WLP,
+      expCurrent,
+      expTotal,
+      currentHp: s.resources.hp,
+      currentMp: s.resources.mp,
+      currentIp: s.resources.ip,
+      fabulaPoints: s.resources.fabula,
+      maxHpOverride: s.overrides.maxHp,
+      maxMpOverride: s.overrides.maxMp,
+      maxIpOverride: s.overrides.maxIp,
+      defenseOverride: s.overrides.defense,
+      magicDefenseOverride: s.overrides.magicDefense,
+      initiativeOverride: s.overrides.initiative,
+      revision: sql`${characters.revision}+1`,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(eq(characters.id, id), eq(characters.gameId, gameId), eq(characters.revision, expected)),
+    )
+    .returning(characterFields);
+  if ("classes" in changes) await replaceNamedEntries(c, characterClasses, id, s.classes);
+  if ("skills" in changes) await replaceNamedEntries(c, characterSkills, id, s.skills);
+  if ("equipment" in changes) {
+    await c.delete(characterEquipment).where(eq(characterEquipment.characterId, id));
+    for (const [index, entry] of s.equipment.entries())
+      await c.insert(characterEquipment).values(equipmentToRow(id, index + 1, entry));
+  }
+  const out = present(persisted!, s, true, updated.allocation);
+  afterCommit(() => events.publishGameEvent(gameId, { type: "sheet", characterId: r.id }));
+  afterCommit(() => events.publishGameEvent(gameId, { type: "roster" }));
+  return out;
 }
 
 /** Permanently deletes a sheet while preserving its create-request receipt. */

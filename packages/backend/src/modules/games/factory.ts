@@ -1,7 +1,13 @@
 import type { GamesService } from "./types.ts";
 import type { GameActor } from "./types.ts";
 
-import { createActorGame, gameAccess, getActorGame, listActorGames } from "./service.ts";
+import {
+  createActorGame,
+  gameAccess,
+  getActorGame,
+  listActorGames,
+  listGmGames,
+} from "./service.ts";
 import type { Database } from "../../database/types.ts";
 
 export function createGamesService(database: Database): GamesService {
@@ -11,5 +17,6 @@ export function createGamesService(database: Database): GamesService {
       createActorGame(database, actor, name, systemId),
     getActorGame: (actor: GameActor, gameId: string) => getActorGame(database, actor, gameId),
     listActorGames: (actor: GameActor) => listActorGames(database, actor),
+    listGmGames: (actor, cursor) => listGmGames(database, actor, cursor),
   };
 }

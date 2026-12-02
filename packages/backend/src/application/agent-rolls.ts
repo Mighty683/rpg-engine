@@ -2,11 +2,15 @@ import type {
   AgentToolContext,
   AgentToolFactory,
   AgentToolResult,
+  ContextualAgentTool,
 } from "../modules/agent/types.ts";
 
 import type { CreateThrowInput, ThrowRecord } from "../modules/throws/types.ts";
 
-type RollContext = AgentToolContext & { parseThrow(body: unknown): CreateThrowInput };
+type RollContext = AgentToolContext & {
+  parseThrow(body: unknown): CreateThrowInput;
+  explicit: boolean;
+};
 type RollActor =
   | AgentToolContext["table"]["party"][number]
   | Extract<AgentToolContext["table"]["npcs"][number], { view: "gm" }>;
@@ -54,16 +58,28 @@ function proposal(
     return question((error as Error).message);
   }
 }
-function reroll(ctx: RollContext, source: ThrowRecord) {
+function rerollPrivacy(ctx: RollContext, source: ThrowRecord, requestedPrivate?: boolean) {
+  if (requestedPrivate === undefined) return source.private;
+  if (requestedPrivate) return true;
+  const setup = source.setup;
+  return (
+    "npcId" in setup &&
+    ctx.table.npcs.some(
+      (npc) => npc.id === setup.npcId && npc.view === "gm" && npc.visibility === "hidden",
+    )
+  );
+}
+function reroll(ctx: RollContext, source: ThrowRecord, requestedPrivate?: boolean) {
   const s = source.setup;
   const common = { modifier: s.modifier, note: s.note };
   const opponent = { redDice: s.redDice.map((d) => d.size), redModifier: s.redModifier };
   const dice = s.dice.map((d) => d.size);
+  const privateRoll = rerollPrivacy(ctx, source, requestedPrivate);
   if (s.type === "free")
     return proposal(
       ctx,
       { type: "free", characterId: s.npcId ?? s.characterId ?? "gm", ...common, ...opponent, dice },
-      source.private,
+      privateRoll,
       source.id,
     );
   const npc =
@@ -91,7 +107,7 @@ function reroll(ctx: RollContext, source: ThrowRecord) {
           : { attackId: "attack" in s ? s.attack?.id : undefined }),
         dice,
       },
-      source.private,
+      privateRoll,
       source.id,
     );
   return proposal(
@@ -102,7 +118,7 @@ function reroll(ctx: RollContext, source: ThrowRecord) {
       attributes: s.dice.map((d) => d.label),
       dice: Object.fromEntries(s.dice.map((d) => [d.label, d.size])),
     },
-    source.private,
+    privateRoll,
     source.id,
   );
 }
@@ -133,7 +149,7 @@ function rollNote(ctx: RollContext, args: Record<string, unknown>) {
     )
     .filter(Boolean);
   const normalized = noteText.toLowerCase();
-  const suppliedByGm = ctx.message.toLowerCase().includes(normalized);
+  const suppliedByGm = ctx.explicit || ctx.message.toLowerCase().includes(normalized);
   const containsHiddenText = hiddenTerms.some((term) => normalized.includes(term.toLowerCase()));
   return suppliedByGm && !containsHiddenText ? noteText : "";
 }
@@ -254,7 +270,10 @@ function prepareWeapon(
 async function prepareThrow(ctx: RollContext, args: Record<string, unknown>) {
   if (args.kind === "reroll") {
     const source = (await ctx.visibleThrows()).find((row) => row.id === args.sourceThrowId);
-    return source ? reroll(ctx, source) : question("The source throw is unavailable.");
+    const requestedPrivate = ctx.explicit ? args.private === true : undefined;
+    return source
+      ? reroll(ctx, source, requestedPrivate)
+      : question("The source throw is unavailable.");
   }
   const { actor, targets } = resolveRollActors(ctx, args);
   if (args.target && targets.length !== 1) return question("Clarify the target.");
@@ -285,35 +304,41 @@ async function prepareThrow(ctx: RollContext, args: Record<string, unknown>) {
     return prepareAttribute(ctx, args, actor, privateRoll, targets[0]?.name);
   return prepareWeapon(ctx, args, actor, privateRoll, targets[0]?.name);
 }
-export function createRollTools(parseThrow: RollContext["parseThrow"]): AgentToolFactory {
-  return (ctx) => [
-    {
-      name: "prepare_throw",
-      description:
-        "Prepare a roll for GM review. Pass actor, target and weapon names as worded by GM. For character attacks with no specified weapon omit weapon. For an explicit unarmed strike use weapon='Unarmed'. For an agility check send kind='attribute', attributes=['DEX','DEX']; omit dice. Free roll dice are integer sizes. For reroll pass sourceThrowId from read_throws. Never include target in note.",
-      parameters: {
-        type: "object",
-        additionalProperties: false,
-        required: ["kind"],
-        properties: {
-          kind: { enum: ["free", "weapon", "attribute", "reroll"] },
-          actor: string,
-          target: string,
-          weapon: string,
-          sourceThrowId: string,
-          private: { type: "boolean" },
-          note: { ...string, description: "Use only the GM’s verbatim activity, e.g. Tumbling." },
-          modifier: { type: "integer" },
-          dice: {
-            type: "array",
-            description: "For free rolls only. Numeric die sizes.",
-            items: { type: "integer" },
-            maxItems: 12,
-          },
-          attributes: { type: "array", items: { enum: ["DEX", "INS", "MIG", "WLP"] }, maxItems: 2 },
+export function createRollTool(
+  parseThrow: RollContext["parseThrow"],
+  explicit = false,
+): ContextualAgentTool {
+  return {
+    name: "prepare_throw",
+    description:
+      "Prepare a roll for GM review. Pass actor, target and weapon names as worded by GM. For character attacks with no specified weapon omit weapon. For an explicit unarmed strike use weapon='Unarmed'. For an agility check send kind='attribute', attributes=['DEX','DEX']; omit dice. Free roll dice are integer sizes. For reroll pass sourceThrowId from read_throws. Never include target in note.",
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      required: explicit ? ["kind", "private"] : ["kind"],
+      properties: {
+        kind: { enum: ["free", "weapon", "attribute", "reroll"] },
+        actor: string,
+        target: string,
+        weapon: string,
+        sourceThrowId: string,
+        private: { type: "boolean" },
+        note: { ...string, description: "Use only the GM’s verbatim activity, e.g. Tumbling." },
+        modifier: { type: "integer" },
+        dice: {
+          type: "array",
+          description: "For free rolls only. Numeric die sizes.",
+          items: { type: "integer" },
+          maxItems: 12,
         },
+        attributes: { type: "array", items: { enum: ["DEX", "INS", "MIG", "WLP"] }, maxItems: 2 },
       },
-      execute: (args) => prepareThrow({ ...ctx, parseThrow }, args),
     },
-  ];
+    execute: (args, ctx) => prepareThrow({ ...ctx, parseThrow, explicit }, args),
+  };
+}
+
+export function createRollTools(parseThrow: RollContext["parseThrow"]): AgentToolFactory {
+  const tool = createRollTool(parseThrow);
+  return (ctx) => [{ ...tool, execute: (args) => tool.execute(args, ctx) }];
 }

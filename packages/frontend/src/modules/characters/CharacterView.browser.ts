@@ -66,6 +66,7 @@ async function mount(fetchMock: ReturnType<typeof vi.fn>, canEdit = true) {
     routes: [
       { path: "/", component: { template: "<h1>Games</h1>" } },
       { path: "/library/class", component: { template: "<h1>Class library</h1>" } },
+      { path: "/account/settings", component: { render: () => null } },
       { path: "/games/:gameId", component: { template: "<h1>Game table</h1>" } },
       {
         path: "/games/:gameId/characters/:characterId",
@@ -123,6 +124,9 @@ test("standalone sheets link to their game and provide the signed-in navigation"
     await expect.element(library).toHaveAttribute("aria-current", "page");
     await expect.element(games).toHaveAttribute("data-section-active", "false");
     await page.getByTestId("open-account-menu").click();
+    await expect
+      .element(page.getByTestId("open-account-settings"))
+      .toHaveAttribute("href", "/account/settings");
     await page.getByTestId("sign-out").click();
     await expect.element(games).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(

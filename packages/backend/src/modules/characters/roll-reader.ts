@@ -11,7 +11,7 @@ import type { CharacterRollReader, RollCharacter } from "./types.ts";
 import { preview } from "../fabula/rules.ts";
 import { activeModifiers, managedAllocations } from "./progression.ts";
 import { sheetSequential } from "./service.ts";
-async function activeCharacterIds(tx: DatabaseTransaction, gameId: string) {
+async function activeCharacterIds(tx: DatabaseTransaction, gameId: string, id?: string) {
   const result = await tx
     .select({ id: characters.id })
     .from(characters)
@@ -19,8 +19,20 @@ async function activeCharacterIds(tx: DatabaseTransaction, gameId: string) {
       players,
       and(eq(players.id, characters.playerId), eq(players.gameId, characters.gameId)),
     )
-    .where(and(eq(characters.gameId, gameId), activeCharacterCondition()));
+    .where(
+      and(
+        eq(characters.gameId, gameId),
+        activeCharacterCondition(),
+        id ? eq(characters.id, id) : undefined,
+      ),
+    );
   return result.map((row) => row.id);
+}
+
+/** Revalidates that the target of an agent edit is still in the active party. */
+export async function requireActiveCharacter(tx: DatabaseTransaction, gameId: string, id: string) {
+  if (!(await activeCharacterIds(tx, gameId, id)).length)
+    throw Object.assign(new Error("not_found"), { code: "not_found" });
 }
 
 async function ownActiveCharacterId(tx: DatabaseTransaction, gameId: string, membershipId: string) {

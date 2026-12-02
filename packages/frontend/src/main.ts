@@ -14,6 +14,7 @@ import "./shared/route-meta";
 import InvitationView from "./modules/invitations/InvitationView.vue";
 import { apiServicesKey } from "./shared/api-services";
 import { authApi } from "./modules/auth/api";
+import AccountSettingsController from "./modules/auth/AccountSettingsController.vue";
 import { api as characters } from "./modules/characters/api";
 import { api as gameTable } from "./modules/game-table/api";
 import { gameNotesApi } from "./modules/game-notes/api";
@@ -139,6 +140,12 @@ const router = createRouter({
       path: "/invite/:token",
       component: InvitationView,
       meta: { breadcrumb: { labelKey: "ui.gameInvitation" } },
+    },
+    {
+      path: "/account/settings",
+      name: "account-settings",
+      component: AccountSettingsController,
+      meta: { breadcrumb: { labelKey: "accountSettings.title" } },
     },
   ],
 });

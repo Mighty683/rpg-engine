@@ -1,6 +1,7 @@
 import { createI18n } from "vue-i18n";
 import ui from "./ui.en.json";
 import errors from "./errors.en.json";
+import accountSettings from "./account-settings.en.json";
 
 export function createFrontendI18n() {
   return createI18n({
@@ -11,6 +12,7 @@ export function createFrontendI18n() {
       en: {
         ui,
         errors,
+        accountSettings,
         games: {
           title: "Games",
           create: "Create game",

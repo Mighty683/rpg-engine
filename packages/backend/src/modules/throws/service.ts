@@ -18,7 +18,7 @@ import { agentTurns, throws, throwFields } from "../../database/schema.ts";
 // takes the per-game transaction lock before resolving access, so stale selections
 // and revoked memberships are re-checked against current state.
 import { randomUUID } from "node:crypto";
-import type { Database, DatabaseTransaction } from "../../database/types.ts";
+import type { Database, DatabaseTransaction, MutationTransaction } from "../../database/types.ts";
 import { serverDieSource } from "../fabula/rolls.ts";
 
 import { fail, gmActorId } from "./contract.ts";
@@ -141,92 +141,114 @@ export async function createThrow(
   input: CreateThrowInput,
   dieSource: DieSource = serverDieSource,
 ) {
-  const result = await transaction(database, async (tx) => {
+  return transaction(database, async (tx, afterCommit) => {
     const access = await gameAccessFor(tx).lockGame(actor, gameId);
-    if (input.agentTurnId) {
-      if (access.role !== "GM") throw fail("forbidden");
-      const [turn] = await tx
-        .select({ tools: agentTurns.tools })
-        .from(agentTurns)
-        .where(
-          and(
-            eq(agentTurns.id, input.agentTurnId),
-            eq(agentTurns.gameId, gameId),
-            eq(agentTurns.gmAccountId, actor.accountId),
-          ),
-        );
-      if (!turn?.tools.some((tool) => tool.tool === "prepare_throw")) throw fail("not_found");
-      const [existing] = await tx
-        .select({ ...throwFields, deleted: throws.deleted })
-        .from(throws)
-        .where(
-          and(
-            eq(throws.agentTurnId, input.agentTurnId),
-            eq(throws.gameId, gameId),
-            eq(throws.authorAccountId, actor.accountId),
-          ),
-        );
-      if (existing?.deleted) throw fail("not_found");
-      if (existing) return { record: present(existing, actor, access), created: false };
-    }
-    const setup = input.setup;
-    const readers = readersFor(tx);
-    const resolved =
-      setup.type === "npc-attribute" || setup.type === "npc-attack"
-        ? await resolveNpcThrow(
-            tx,
-            readers.npcs,
-            gameId,
-            access,
-            setup,
-            input.sourceThrowId,
-            dieSource,
-            actor.accountId,
-          )
-        : await resolveStandardThrow(
-            tx,
-            readers,
-            gameId,
-            access,
-            input,
-            dieSource,
-            actor.accountId,
-          );
-    const [sequence] = await tx
-      .select({ next: sql<string>`COALESCE(MAX(${throws.seq}),0)+1` })
-      .from(throws)
-      .where(eq(throws.gameId, gameId));
-    const id = randomUUID();
-    const [inserted] = await tx
-      .insert(throws)
-      .values({
-        id,
-        gameId,
-        agentTurnId: input.agentTurnId,
-        seq: Number(sequence!.next),
-        authorAccountId: actor.accountId,
-        private: input.private ?? false,
-        role: resolved.role,
-        characterId: resolved.characterId,
-        equipmentId: resolved.equipmentId,
-        characterName: resolved.characterName,
-        equipmentName: resolved.equipmentName,
-        kind: resolved.kind,
-        setup: resolved.setup,
-        outcome: resolved.outcome,
-      })
-      .returning(throwFields);
-    return { record: present(inserted!, actor, access), created: true };
-  });
-  if (result.created)
-    await notifyAfterCommit(() =>
-      events.publishGameEvent(
-        gameId,
-        { type: "throws" },
-        input.private ? actor.accountId : undefined,
-      ),
+    return createThrowInTransaction(
+      { readersFor, events },
+      { tx, afterCommit },
+      access,
+      actor,
+      gameId,
+      input,
+      dieSource,
     );
-  return result;
+  });
+}
+
+/** Creates one roll under the caller's game lock and defers publication until its commit. */
+export async function createThrowInTransaction(
+  { readersFor, events }: { readersFor: ThrowReaderFactory; events: GameEvents },
+  { tx, afterCommit }: MutationTransaction,
+  access: GameAccess,
+  actor: GameActor,
+  gameId: string,
+  input: CreateThrowInput,
+  dieSource: DieSource = serverDieSource,
+) {
+  if (input.agentTurnId) {
+    if (access.role !== "GM") throw fail("forbidden");
+    const [turn] = await tx
+      .select({ tools: agentTurns.tools })
+      .from(agentTurns)
+      .where(
+        and(
+          eq(agentTurns.id, input.agentTurnId),
+          eq(agentTurns.gameId, gameId),
+          eq(agentTurns.gmAccountId, actor.accountId),
+        ),
+      );
+    if (!turn?.tools.some((tool) => tool.tool === "prepare_throw")) throw fail("not_found");
+    const [existing] = await tx
+      .select({ ...throwFields, deleted: throws.deleted })
+      .from(throws)
+      .where(
+        and(
+          eq(throws.agentTurnId, input.agentTurnId),
+          eq(throws.gameId, gameId),
+          eq(throws.authorAccountId, actor.accountId),
+        ),
+      );
+    if (existing?.deleted) throw fail("not_found");
+    if (existing) return { record: present(existing, actor, access), created: false };
+  }
+  const setup = input.setup;
+  const readers = readersFor(tx);
+  const resolved =
+    setup.type === "npc-attribute" || setup.type === "npc-attack"
+      ? await resolveNpcThrow(
+          tx,
+          readers.npcs,
+          gameId,
+          access,
+          setup,
+          input.sourceThrowId,
+          dieSource,
+          actor.accountId,
+        )
+      : await resolveStandardThrow(tx, readers, gameId, access, input, dieSource, actor.accountId);
+  const [sequence] = await tx
+    .select({ next: sql<string>`COALESCE(MAX(${throws.seq}),0)+1` })
+    .from(throws)
+    .where(eq(throws.gameId, gameId));
+  const id = randomUUID();
+  const [inserted] = await tx
+    .insert(throws)
+    .values({
+      id,
+      gameId,
+      agentTurnId: input.agentTurnId,
+      seq: Number(sequence!.next),
+      authorAccountId: actor.accountId,
+      private: input.private ?? false,
+      role: resolved.role,
+      characterId: resolved.characterId,
+      equipmentId: resolved.equipmentId,
+      characterName: resolved.characterName,
+      equipmentName: resolved.equipmentName,
+      kind: resolved.kind,
+      setup: resolved.setup,
+      outcome: resolved.outcome,
+    })
+    .returning(throwFields);
+  afterCommit(() =>
+    events.publishGameEvent(
+      gameId,
+      { type: "throws" },
+      input.private ? actor.accountId : undefined,
+    ),
+  );
+  return { record: present(inserted!, actor, access), created: true };
+}
+
+/** A public free-roll preview has no NPC revision, so recheck visibility before applying it. */
+export async function requirePreparedThrowVisibility(
+  reader: ThrowReaders["npcs"],
+  gameId: string,
+  { private: privateRoll, setup }: CreateThrowInput,
+) {
+  if (privateRoll || setup.type !== "free" || setup.characterId === gmActorId) return;
+  const npc = await reader.profile(gameId, setup.characterId);
+  if (npc?.visibility === "hidden") throw fail("stale_revision");
 }
 
 async function resolveStandardThrow(

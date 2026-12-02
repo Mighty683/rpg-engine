@@ -1,7 +1,11 @@
+import { createMcpReadTools } from "./application/mcp-tools.ts";
+import { createMcpActionApplier, createMcpActionTools } from "./application/mcp-actions.ts";
+import { createMcpRoute } from "./modules/mcp/controller.ts";
+import { createMcpProposalService, scheduleMcpProposalExpiry } from "./modules/mcp/proposals.ts";
 import { noteEmbeddingDimensions } from "./modules/game-notes/passages.ts";
 import { parseCreateRequest } from "./modules/throws/contract.ts";
-import { createEditTools } from "./application/agent-edits.ts";
-import { createRollTools } from "./application/agent-rolls.ts";
+import { agentEditTools, createEditTools } from "./application/agent-edits.ts";
+import { createRollTool, createRollTools } from "./application/agent-rolls.ts";
 import { createAgentRuntime } from "./application/agent-turn.ts";
 import { createMistralProvider, createOpenAIProvider } from "./modules/agent/chat-completions.ts";
 import { createMistralEmbeddings, createOpenAIEmbeddings } from "./modules/agent/embeddings.ts";
@@ -15,7 +19,10 @@ import {
   gameClassesController,
 } from "./modules/class-catalog/controller.ts";
 import { createClassCatalogService } from "./modules/class-catalog/service.ts";
-import { createCharacterRollReader } from "./modules/characters/roll-reader.ts";
+import {
+  createCharacterRollReader,
+  requireActiveCharacter,
+} from "./modules/characters/roll-reader.ts";
 import { createNpcRollReader } from "./modules/npcs/roll-reader.ts";
 import { createOwnershipWorkflows } from "./application/ownership.ts";
 import { createCharacterOwnership } from "./modules/characters/ownership.ts";
@@ -37,7 +44,8 @@ import { createAuthService } from "./modules/auth/factory.ts";
 import { createGameAccessService } from "./modules/games/service.ts";
 import { createGamesService } from "./modules/games/factory.ts";
 import { createCharactersService } from "./modules/characters/factory.ts";
-import { createNpcsService } from "./modules/npcs/service.ts";
+import { applyNpcProfileChanges, createNpcsService } from "./modules/npcs/service.ts";
+import { updateWorkspaceCharacterInTransaction } from "./modules/characters/workspace-service.ts";
 import { npcsController } from "./modules/npcs/controller.ts";
 import { createGameNotesService } from "./modules/game-notes/service.ts";
 import { gameNotesController } from "./modules/game-notes/controller.ts";
@@ -45,6 +53,11 @@ import { createNoteIndexingScheduler } from "./modules/game-notes/indexer.ts";
 import { createNotePassageStore } from "./modules/game-notes/passage-store.ts";
 import { createGameNotesRetrieval } from "./modules/game-notes/retrieval.ts";
 import { createThrowsService } from "./modules/throws/factory.ts";
+import {
+  createThrowInTransaction,
+  requirePreparedThrowVisibility,
+} from "./modules/throws/service.ts";
+import type { ThrowReaderFactory } from "./modules/throws/types.ts";
 import { createMembershipsService } from "./modules/players/factory.ts";
 import { createInvitationsService } from "./modules/invitations/factory.ts";
 import { createConfiguration, validateConfiguration } from "./config.ts";
@@ -65,6 +78,8 @@ import {
 import { partyController } from "./modules/characters/party-controller.ts";
 import { throwsController } from "./modules/throws/controller.ts";
 import { mountApiDocumentation } from "./openapi.ts";
+import { accountKeysController } from "./modules/account-keys/controller.ts";
+import { createMcpKeyService } from "./modules/account-keys/service.ts";
 
 export function createApp(
   database: Database,
@@ -89,27 +104,10 @@ export function createApplication(
   if (config.development) mountApiDocumentation(app);
   app.use(cookieParser());
   app.use(express.json({ limit: "96kb" }));
-  app.get("/api/auth/csrf", issueCsrfToken);
-  app.use("/api", csrfProtection);
-  const limits = authenticationLimiters({
-    loginAddress: new PostgresRateStore(database, "login-address"),
-    loginAccount: new PostgresRateStore(database, "login-account"),
-    registration: new PostgresRateStore(database, "registration"),
-  });
-  app.post("/api/auth/login", limits.loginAddress, limits.loginAccount);
-  app.post("/api/auth/register", limits.registration);
   const events = createGameEvents(streamOptions);
   const sessions = createSessionService(database);
   const auth = createAuthService(database, config, events, sessions);
-  const limitMutations = mutationLimiter(
-    async (request) => {
-      auth.requireWriteOrigin(request);
-      return auth.requireActor(request);
-    },
-    new PostgresRateStore(database, "account-mutations"),
-    options.mutationLimits,
-  );
-  app.use(["/api/games", "/api/invitations", "/api/library"], limitMutations);
+  const mcpKeys = createMcpKeyService(database);
   const games = createGamesService(database);
   const classCatalog = createClassCatalogService({
     database,
@@ -173,10 +171,11 @@ export function createApplication(
     embeddings: noteEmbeddings,
     embeddingSpace,
   });
-  const throws = createThrowsService(database, events, createGameAccessService, (tx) => ({
+  const readersFor: ThrowReaderFactory = (tx) => ({
     characters: createCharacterRollReader(tx),
     npcs: createNpcRollReader(tx),
-  }));
+  });
+  const throws = createThrowsService(database, events, createGameAccessService, readersFor);
   const memberships = createMembershipsService(
     database,
     events,
@@ -216,10 +215,87 @@ export function createApplication(
     : disabledAgent;
   if (noteIndexing)
     noteIndexing.sweep().catch(() => console.warn("Game notes startup sweep failed"));
+  const proposals = createMcpProposalService(
+    database,
+    createGameAccessService,
+    createMcpActionApplier({
+      async roll(scope, access, actor, gameId, input) {
+        await requirePreparedThrowVisibility(readersFor(scope.tx).npcs, gameId, input);
+        return (
+          await createThrowInTransaction(
+            { readersFor, events },
+            scope,
+            access,
+            actor,
+            gameId,
+            input,
+          )
+        ).record;
+      },
+      async editCharacter(scope, access, gameId, { characterId, expectedRevision, changes }) {
+        await requireActiveCharacter(scope.tx, gameId, characterId);
+        return (
+          await updateWorkspaceCharacterInTransaction(
+            events,
+            scope,
+            access,
+            gameId,
+            characterId,
+            expectedRevision,
+            changes,
+          )
+        ).revision;
+      },
+      editNpc: (scope, gameId, { npcId, expectedRevision, changes }) =>
+        applyNpcProfileChanges(scope, events, gameId, npcId, expectedRevision, changes),
+    }),
+  );
+  const stopProposalExpiry = scheduleMcpProposalExpiry(proposals);
+  const mcpAccess = { games, characters, npcs, throws, notes: gameNotesRetrieval };
+  const mcp = createMcpRoute({
+    tools: [
+      ...createMcpReadTools(mcpAccess),
+      ...createMcpActionTools({ ...mcpAccess, proposals }, [
+        createRollTool(parseCreateRequest, true),
+        ...agentEditTools,
+      ]),
+    ],
+    keys: mcpKeys,
+    config,
+    stores: {
+      accounts: new PostgresRateStore(database, "mcp-accounts"),
+      addresses: new PostgresRateStore(database, "mcp-addresses"),
+    },
+    rateOptions: options.mcpLimits,
+    shutdown: shutdown.signal,
+  });
+  app.all(/^\/api\/mcp$/, mcp.route);
+  app.get("/api/auth/csrf", issueCsrfToken);
+  app.use("/api", csrfProtection);
+  const limits = authenticationLimiters({
+    loginAddress: new PostgresRateStore(database, "login-address"),
+    loginAccount: new PostgresRateStore(database, "login-account"),
+    registration: new PostgresRateStore(database, "registration"),
+  });
+  app.post("/api/auth/login", limits.loginAddress, limits.loginAccount);
+  app.post("/api/auth/register", limits.registration);
+  const limitMutations = mutationLimiter(
+    async (request) => {
+      auth.requireWriteOrigin(request);
+      return auth.requireActor(request);
+    },
+    new PostgresRateStore(database, "account-mutations"),
+    options.mutationLimits,
+  );
+  app.use(
+    ["/api/games", "/api/invitations", "/api/library", "/api/account/mcp-keys"],
+    limitMutations,
+  );
   const routes = Application()
     .prefix("api")
     .registerControllers(
       authController({ auth, config }),
+      accountKeysController(auth, mcpKeys),
       agentController({
         auth,
         games,
@@ -250,6 +326,8 @@ export function createApplication(
     app,
     dispose: () => {
       shutdown.abort();
+      stopProposalExpiry();
+      void mcp.close();
       noteIndexing?.dispose();
       events.dispose();
     },

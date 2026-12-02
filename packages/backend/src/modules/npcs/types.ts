@@ -7,6 +7,7 @@ export type Attribute = ApiSchema["Attribute"];
 export type Die = ApiSchema["Die"];
 export type NpcAttack = ApiSchema["NpcAttack"];
 export type NpcWrite = ApiSchema["NpcWrite"];
+export type NpcProfileChanges = Partial<Omit<NpcWrite, "visibility" | "attacks">>;
 
 type NpcIdentity = { id: string; name: string; relationship: string };
 type NpcProfile = NpcIdentity & {
@@ -51,6 +52,7 @@ type NpcRollProfile = {
   id: string;
   name: string;
   revision: number;
+  visibility: NpcWrite["visibility"];
   level: number;
   dexDie: number;
   insDie: number;

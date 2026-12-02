@@ -193,7 +193,7 @@ describe("API game table throws", () => {
       accountId,
       new Date(Date.now() + 60_000),
     );
-    return { accountId, membershipId, sessionId: session.sessionId, token: session.token };
+    return { accountId, token: session.token };
   };
 
   const throwCount = async (gameId: string, includeDeleted = false) =>
@@ -782,7 +782,7 @@ describe("API game table throws", () => {
         events: createGameEvents(),
         database: databaseFromPool(fixture.pool),
       },
-      { accountId: second.accountId, sessionId: second.sessionId },
+      { accountId: second.accountId },
       ids.game,
       secondCharacter,
       "Second sheet",

@@ -1,3 +1,4 @@
+import type { McpRateOptions } from "./modules/mcp/types.ts";
 import type { AgentProvider } from "./modules/agent/types.ts";
 import type { NoteEmbeddings } from "./modules/game-notes/types.ts";
 import type { DatabaseTimeouts } from "./database/types.ts";
@@ -32,6 +33,7 @@ export type ApplicationOptions = {
   noteEmbeddings?: NoteEmbeddings;
   eventStreams?: Partial<EventStreamOptions>;
   mutationLimits?: Partial<MutationLimitOptions>;
+  mcpLimits?: Partial<McpRateOptions>;
   errorLogger?: HttpErrorLogger;
 };
 

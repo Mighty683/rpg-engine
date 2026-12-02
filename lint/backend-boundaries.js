@@ -4,6 +4,8 @@ const sourceRoot = "/packages/backend/src/";
 const tableOwners = {
   agentTurns: "agent",
   accounts: "auth",
+  mcpApiKeys: "account-keys",
+  mcpActionProposals: "mcp",
   sessions: "auth",
   signInAttempts: "auth",
   games: "games",

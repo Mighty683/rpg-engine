@@ -1,4 +1,5 @@
-import type { AgentToolSummary } from "../modules/agent/types.ts";
+import type { AgentAction, AgentToolSummary } from "../modules/agent/types.ts";
+import type { McpActionReceipt } from "../modules/mcp/types.ts";
 import type { ClassBenefit, ClassDefinition } from "../modules/class-catalog/types.ts";
 import type { OutcomeJson, ResolvedSetup, ThrowKind } from "../modules/throws/types.ts";
 import { and, eq, isNull, or } from "drizzle-orm";
@@ -33,6 +34,24 @@ export const sessions = pgTable("sessions", {
   tokenDigest: bytea("token_digest").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const mcpApiKeys = pgTable("mcp_api_keys", {
+  id: uuid("id").primaryKey(),
+  accountId: uuid("account_id").notNull(),
+  secretDigest: bytea("secret_digest").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+});
+
+export const mcpActionProposals = pgTable("mcp_action_proposals", {
+  id: uuid("id").primaryKey(),
+  keyId: uuid("key_id").notNull(),
+  gameId: uuid("game_id").notNull(),
+  action: jsonb("action").$type<AgentAction>().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  appliedAt: timestamp("applied_at", { withTimezone: true }),
+  receipt: jsonb("receipt").$type<McpActionReceipt>(),
 });
 
 export const signInAttempts = pgTable("sign_in_attempts", {

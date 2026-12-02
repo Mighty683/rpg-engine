@@ -106,6 +106,20 @@
       "when": 1700000014000,
       "tag": "015_game_note_passages",
       "breakpoints": false
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1700000015000,
+      "tag": "016_mcp_api_keys",
+      "breakpoints": false
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1700000016000,
+      "tag": "017_mcp_action_proposals",
+      "breakpoints": false
     }
   ]
 }

@@ -1,0 +1,219 @@
+openapi: 3.1.0
+info:
+  title: Game Table MCP task contract
+  version: 0.1.0
+  description: Account key lifecycle and MCP Streamable HTTP endpoint.
+servers:
+  - url: /
+paths:
+  /api/account/mcp-keys:
+    get:
+      operationId: listMcpApiKeys
+      summary: List the current account's active MCP API keys
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Active key metadata ordered by newest creation time, then ID.
+          headers:
+            Cache-Control: { $ref: ../../../../packages/api-schema/openapi.yaml#/components/headers/NoStore }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                additionalProperties: false
+                properties:
+                  keys:
+                    type: array
+                    items: { $ref: "#/components/schemas/McpApiKey" }
+        "401": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized }
+        "500": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/ServerError }
+        "503": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable }
+    post:
+      operationId: createMcpApiKey
+      summary: Generate an MCP API key for the current account
+      description: Requires the application Origin. Review the active key list before retrying an uncertain creation.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "201":
+          description: Created key metadata and the bearer secret, returned once.
+          headers:
+            Cache-Control: { $ref: ../../../../packages/api-schema/openapi.yaml#/components/headers/NoStore }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key, secret]
+                additionalProperties: false
+                properties:
+                  key: { $ref: "#/components/schemas/McpApiKey" }
+                  secret:
+                    type: string
+                    format: password
+                    pattern: "^rpg_mcp_[A-Za-z0-9_-]{43}$"
+        "400": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest }
+        "401": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized }
+        "403": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden }
+        "413": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge }
+        "429": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/RateLimited }
+        "500": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/ServerError }
+        "503": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable }
+  /api/account/mcp-keys/{keyId}:
+    parameters:
+      - name: keyId
+        in: path
+        required: true
+        schema: { $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Id }
+    delete:
+      operationId: revokeMcpApiKey
+      summary: Revoke an MCP API key owned by the current account
+      description: Requires the application Origin. Revoking an already revoked owned key succeeds.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      responses:
+        "204":
+          description: The key is revoked.
+        "400": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest }
+        "401": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized }
+        "403": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden }
+        "404": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/NotFound }
+        "413": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge }
+        "429": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/RateLimited }
+        "500": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/ServerError }
+        "503": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable }
+  /api/mcp:
+    description: >-
+      The endpoint accepts POST only. Standalone GET and DELETE return 405 with Allow set to POST.
+    post:
+      operationId: callGameTableMcp
+      x-error-codes:
+        ERR01: unauthorized
+      summary: Send a Streamable HTTP MCP message
+      description: >-
+        Send one JSON-RPC message with Accept allowing application/json and text/event-stream.
+        The server advertises current tool argument schemas through tools/list. Game authority is
+        resolved for each tool call. Application failures are returned as tool errors.
+      externalDocs:
+        url: https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
+      security:
+        - mcpBearer: []
+      parameters:
+        - name: MCP-Protocol-Version
+          in: header
+          description: Required for 2026 requests and for 2025 requests following initialization.
+          schema: { type: string }
+        - name: Mcp-Method
+          in: header
+          description: Required for 2026 requests. Mirrors the JSON-RPC method.
+          schema: { type: string }
+        - name: Mcp-Name
+          in: header
+          description: Required on 2026 tools/call requests. Mirrors the tool name.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/McpMessage" }
+      responses:
+        "200":
+          description: >-
+            JSON-RPC result or error. The 2025 compatibility path can return a request-scoped event stream.
+            Tool execution failures can be represented in a result with isError.
+          headers:
+            Cache-Control: { $ref: ../../../../packages/api-schema/openapi.yaml#/components/headers/NoStore }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/McpResult"
+                  - $ref: "#/components/schemas/McpError"
+            text/event-stream:
+              schema: { type: string }
+        "202":
+          description: Notification accepted with no response body.
+        "400":
+          description: Invalid JSON-RPC message, unsupported protocol version, or invalid protocol metadata.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/McpError"
+                  - $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+        "401":
+          description: A valid active MCP API key is required.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string }
+              example: Bearer
+          content:
+            application/json:
+              schema: { $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Error }
+        "403":
+          description: Supplied Origin or Host is disallowed.
+          content:
+            application/json:
+              schema: { $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Error }
+        "404":
+          description: The requested JSON-RPC method is unavailable for the 2026 protocol.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpError" }
+        "406":
+          description: The Accept header does not advertise the required response media types.
+        "413": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge }
+        "415":
+          description: The request must use application/json.
+        "429": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/RateLimited }
+        "500": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/ServerError }
+        "503": { $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable }
+components:
+  securitySchemes:
+    sessionCookie: { $ref: ../../../../packages/api-schema/openapi.yaml#/components/securitySchemes/sessionCookie }
+    csrfToken: { $ref: ../../../../packages/api-schema/openapi.yaml#/components/securitySchemes/csrfToken }
+    mcpBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: RPG Engine MCP API key
+  schemas:
+    McpApiKey:
+      type: object
+      required: [id, createdAt]
+      additionalProperties: false
+      properties:
+        id: { $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Id }
+        createdAt: { type: string, format: date-time }
+    McpMessage:
+      type: object
+      required: [jsonrpc, method]
+      properties:
+        jsonrpc: { const: "2.0" }
+        id: { type: [string, integer] }
+        method: { type: string }
+        params: { type: object }
+    McpResult:
+      type: object
+      required: [jsonrpc, id, result]
+      additionalProperties: false
+      properties:
+        jsonrpc: { const: "2.0" }
+        id: { type: [string, integer] }
+        result: { type: object }
+    McpError:
+      type: object
+      required: [jsonrpc, error]
+      additionalProperties: false
+      properties:
+        jsonrpc: { const: "2.0" }
+        id: { type: [string, integer, "null"] }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: integer }
+            message: { type: string }
+            data: {}
