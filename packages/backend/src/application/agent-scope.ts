@@ -7,10 +7,7 @@ import type {
 } from "../modules/agent/types.ts";
 import { guardTurn } from "./agent-conversation.ts";
 
-export async function readTable(
-  ctx: AgentCallScope,
-  deps: AgentReadDependencies,
-): Promise<AgentTable> {
+async function readTable(ctx: AgentCallScope, deps: AgentReadDependencies): Promise<AgentTable> {
   const [party, npcs] = await Promise.all([
     deps.characters.listActiveParty(ctx.actor, ctx.gameId),
     deps.npcs.read(ctx.actor, ctx.gameId),

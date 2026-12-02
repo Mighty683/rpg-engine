@@ -3,7 +3,7 @@ import type { ApiFixture } from "./fixtures.ts";
 
 export const mcpAccept = "application/json, text/event-stream";
 export const legacyMcpVersion = "2025-11-25";
-export const modernMcpVersion = "2026-07-28";
+const modernMcpVersion = "2026-07-28";
 
 export async function issueMcpKey(fixture: ApiFixture, actor: string) {
   const response = await fixture.request("/account/mcp-keys", actor, "POST");
