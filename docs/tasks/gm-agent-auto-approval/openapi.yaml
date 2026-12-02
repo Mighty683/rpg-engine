@@ -1,0 +1,381 @@
+openapi: 3.1.0
+info:
+  title: GM agent auto-approval task contract
+  version: 0.1.0
+servers:
+  - url: /
+paths:
+  /api/account/agent-settings:
+    get:
+      operationId: getAgentApprovalSettings
+      summary: Read the account's in-game Agent and Game Table MCP approval modes
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Both confirmed approval modes for the authenticated account.
+          headers:
+            Cache-Control:
+              $ref: ../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentApprovalSettings"
+        "401":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
+        "500":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
+        "503":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable
+  /api/account/agent-settings/{surface}:
+    parameters:
+      - name: surface
+        in: path
+        required: true
+        description: The in-game Agent or Game Table MCP.
+        schema:
+          type: string
+          enum:
+            - agent
+            - mcp
+    put:
+      operationId: setAgentApprovalSetting
+      summary: Set the selected approval mode for every game the account GMs
+      description: Requires the application Origin. Account Settings can update either surface.
+        The in-game Agent chat header updates the Agent surface through this same operation.
+        Repeating the current mode is idempotent.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentApprovalSetting"
+            example:
+              approvalMode: auto_approval
+      responses:
+        "200":
+          description: Confirmed approval mode for the selected surface.
+          headers:
+            Cache-Control:
+              $ref: ../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentApprovalSetting"
+        "400":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest
+        "401":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
+        "403":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden
+        "413":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge
+        "429":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/RateLimited
+        "500":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
+        "503":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable
+  /api/games/{gameId}/agent/status:
+    parameters:
+      - $ref: ../../../packages/api-schema/openapi.yaml#/components/parameters/gameId
+    get:
+      operationId: getGameAgentStatus
+      security:
+        - sessionCookie: []
+      x-error-codes:
+        ERR01: not_found
+      summary: Read Agent availability and a page of GM history
+      parameters:
+        - name: before
+          in: query
+          description: Exclusive turn ID from this GM transcript. Omit to read the latest page.
+          schema:
+            $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      tags:
+        - Agent
+      description: Requires current GM ownership. A player membership receives 403. Reports deployment
+        enablement without contacting the provider.
+      responses:
+        "200":
+          description: Availability, game-wide busy state and a page of persisted completed turns in
+            chronological order.
+          headers:
+            Cache-Control:
+              $ref: ../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentStatus"
+        "400":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest
+        "401":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
+        "403":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden
+        "404":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/NotFound
+        "500":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
+        "503":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable
+  /api/games/{gameId}/agent/turns:
+    parameters:
+      - $ref: ../../../packages/api-schema/openapi.yaml#/components/parameters/gameId
+    post:
+      operationId: sendGameAgentTurn
+      x-error-codes:
+        ERR01: agent_disabled
+        ERR02: agent_game_busy
+        ERR03: agent_context_changed
+        ERR04: agent_busy
+        ERR05: agent_failed
+        ERR06: agent_unavailable
+        ERR07: agent_timeout
+        ERR40: agent_message_length
+        ERR08: agent_request_conflict
+      summary: Ask the Agent about the current game
+      tags:
+        - Agent
+      description: Requires current GM ownership and the application write Origin check. A completed
+        turn returns a manual proposal or a committed automatic result according to the
+        confirmed in-game Agent approval mode. Clients supplying an Idempotency-Key can safely retry
+        an automatic turn with the same game and message. Requests without that key retain the
+        manual proposal behavior. Turn history is private to the GM.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/AgentTurnInput
+            examples:
+              weaponAttack:
+                value:
+                  message: Robert attacks Agile with hammer
+              agilityCheck:
+                value:
+                  message: Christine make check roll for agility when tumbling
+              freeRoll:
+                value:
+                  message: Make 2x10d roll
+              askAboutParty:
+                summary: Ask who is at the table
+                value:
+                  message: Who is in the party?
+      responses:
+        "200":
+          description: Completed turn.
+          headers:
+            Cache-Control:
+              $ref: ../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentTurn"
+        "400":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest
+        "401":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
+        "403":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden
+        "404":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/NotFound
+        "409":
+          description: Another turn is active in this game (ERR02), context changed (ERR03), or the turn
+            ID is unavailable for replay (ERR08).
+          content:
+            application/json:
+              schema:
+                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+        "413":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge
+        "422":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ValidationError
+        "429":
+          description: Account rate limit or Agent concurrency limit. Code ERR86 or ERR04.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 0
+          content:
+            application/json:
+              schema:
+                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+        "500":
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
+        "502":
+          description: Invalid provider response or exhausted tool-call budget. Code ERR05.
+          content:
+            application/json:
+              schema:
+                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+        "503":
+          description: Agent disabled, provider temporarily unavailable, or database busy. Code ERR01,
+            ERR06, or ERR88.
+          content:
+            application/json:
+              schema:
+                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+        "504":
+          description: Turn deadline exceeded. Code ERR07.
+          content:
+            application/json:
+              schema:
+                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: Client-generated turn UUID. Reuse it for retries of the same request.
+          schema:
+            $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+  /api/mcp:
+    $ref: ../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: ../../../packages/api-schema/openapi.yaml#/components/securitySchemes/sessionCookie
+    csrfToken:
+      $ref: ../../../packages/api-schema/openapi.yaml#/components/securitySchemes/csrfToken
+    mcpBearer:
+      $ref: ../../../packages/api-schema/openapi.yaml#/components/securitySchemes/mcpBearer
+  schemas:
+    ApprovalMode:
+      type: string
+      enum:
+        - manual_review
+        - auto_approval
+      description: The mode for one surface across all games the authenticated account GMs.
+    AgentApprovalSettings:
+      type: object
+      properties:
+        agentApprovalMode:
+          $ref: "#/components/schemas/ApprovalMode"
+        mcpApprovalMode:
+          $ref: "#/components/schemas/ApprovalMode"
+      required:
+        - agentApprovalMode
+        - mcpApprovalMode
+      additionalProperties: false
+    AgentApprovalSetting:
+      type: object
+      properties:
+        approvalMode:
+          $ref: "#/components/schemas/ApprovalMode"
+      required:
+        - approvalMode
+      additionalProperties: false
+    AgentStatus:
+      type: object
+      required:
+        - available
+        - busy
+        - turns
+        - nextBefore
+      properties:
+        available:
+          type: boolean
+        busy:
+          type: boolean
+        nextBefore:
+          description: Exclusive cursor for the next older page, or null at the beginning of history.
+          oneOf:
+            - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+            - type: "null"
+        turns:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required:
+              - id
+              - author
+              - message
+              - tools
+              - reply
+            properties:
+              id:
+                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+              author:
+                type: string
+                description: Display name of the sender.
+              message:
+                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/AgentMessage
+              tools:
+                type: array
+                maxItems: 10
+                items:
+                  $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/AgentToolSummary
+              reply:
+                type: string
+                minLength: 1
+                maxLength: 6000
+              roll:
+                $ref: "#/components/schemas/AgentRollResult"
+              autoApplied:
+                type: boolean
+                description: The action was applied automatically and its result is committed.
+            additionalProperties: false
+      additionalProperties: false
+    AgentTurn:
+      type: object
+      required:
+        - id
+        - reply
+        - tools
+      properties:
+        id:
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+        reply:
+          type: string
+          minLength: 1
+          maxLength: 6000
+        tools:
+          type: array
+          maxItems: 10
+          items:
+            $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/AgentToolSummary
+          description: Server-authored summaries of completed reads and prepared actions, in execution
+            order.
+        action:
+          oneOf:
+            - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/RollProposal
+            - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/CharacterEditProposal
+            - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/NpcEditProposal
+        autoApplied:
+          type: boolean
+          description: The action was applied automatically and its result is committed.
+        roll:
+          $ref: "#/components/schemas/AgentRollResult"
+      additionalProperties: false
+    AgentRollResult:
+      type: object
+      required:
+        - characterName
+        - equipmentName
+        - private
+        - outcome
+      properties:
+        characterName:
+          type: string
+        equipmentName:
+          type:
+            - string
+            - "null"
+        private:
+          type: boolean
+        outcome:
+          $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/ThrowOutcome
