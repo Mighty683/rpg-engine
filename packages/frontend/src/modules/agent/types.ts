@@ -8,8 +8,8 @@ export type ChatMessage = {
   role: "user" | "agent" | "tool";
   text: string;
   roll?: HistoryTurn["roll"];
+  autoApplied?: boolean;
 };
-type AgentToolSummary = ApiSchema["AgentToolSummary"];
 export type AgentAction =
   | { kind: "roll"; input: CreateThrowInput; targetLabel?: string }
   | {
@@ -27,10 +27,7 @@ export type AgentAction =
       expectedRevision: number;
       changes: Partial<Omit<NpcWrite, "attacks" | "visibility">>;
     };
-export type AgentTurn = {
-  id: string;
-  reply: string;
-  tools: AgentToolSummary[];
+export type AgentTurn = Omit<ApiSchema["AgentTurn"], "action"> & {
   action?: AgentAction;
 };
 export type HistoryTurn = ApiSchema["AgentStatus"]["turns"][number];

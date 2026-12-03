@@ -6,7 +6,8 @@ import ScreenSection from "../../shared/design-system/base/ScreenSection.vue";
 import SkeletonBlock from "../../shared/design-system/base/SkeletonBlock.vue";
 import SkeletonRegion from "../../shared/design-system/base/SkeletonRegion.vue";
 import { tr } from "../../shared/i18n";
-import type { McpKey } from "./types";
+import ApprovalControl from "./ApprovalControl.vue";
+import type { ApprovalControlState, ApprovalSurface, McpKey } from "./types";
 
 const props = defineProps<{
   keys: McpKey[];
@@ -19,6 +20,8 @@ const props = defineProps<{
   secret: string | null;
   selected: McpKey | null;
   revoking: boolean;
+  agentApproval: ApprovalControlState;
+  mcpApproval: ApprovalControlState;
 }>();
 defineEmits<{
   refresh: [];
@@ -27,6 +30,8 @@ defineEmits<{
   closeSecret: [];
   select: [key: McpKey | null];
   revoke: [];
+  approval: [surface: ApprovalSurface, enabled: boolean];
+  refreshApproval: [];
 }>();
 
 const codexSetup = computed(
@@ -56,6 +61,16 @@ const shortId = (id: string) => id.slice(0, 8);
 <template>
   <div class="space-y-section" data-testid="account-settings">
     <h1 class="text-section font-semibold">{{ tr("accountSettings.title") }}</h1>
+    <ScreenSection class="space-y-medium">
+      <h2 class="text-label font-semibold">{{ tr("ui.agent") }}</h2>
+      <ApprovalControl
+        test-id="settings-agent-auto-approval"
+        :state="agentApproval"
+        :scope="tr('accountSettings.agentApprovalScope')"
+        @change="$emit('approval', 'agent', $event)"
+        @retry="$emit('refreshApproval')"
+      />
+    </ScreenSection>
     <ScreenSection class="space-y-large">
       <div class="flex flex-wrap items-start justify-between gap-medium">
         <div class="space-y-small">
@@ -70,6 +85,14 @@ const shortId = (id: string) => id.slice(0, 8);
           >{{ tr("accountSettings.generate") }}</UButton
         >
       </div>
+
+      <ApprovalControl
+        test-id="settings-mcp-auto-approval"
+        :state="mcpApproval"
+        :scope="tr('accountSettings.mcpApprovalScope')"
+        @change="$emit('approval', 'mcp', $event)"
+        @retry="$emit('refreshApproval')"
+      />
 
       <UButton
         v-if="uncertainCreation"

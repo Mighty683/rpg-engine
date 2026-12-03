@@ -10,6 +10,7 @@ const messages: Record<McpToolErrorCode, string> = {
   target_unavailable: "This game table record is unavailable.",
   credential_unavailable: "Use an active Game Table MCP API key.",
   proposal_unavailable: "Prepare the action again with the current API key and game.",
+  manual_review_required: "Ask the GM to approve the preview, or prepare the action again.",
   stale_revision: "The table has changed. Prepare the action again.",
   request_cancelled: "The tool request was cancelled or timed out.",
   tool_failed: "The game table operation could not be completed.",

@@ -1,7 +1,7 @@
 # GM agent auto-approval
 
 **Created:** 2026-12-02
-**Status:** Handover
+**Status:** Implemented
 
 ## Task documents
 
@@ -9,7 +9,8 @@
 2. [UX and prototype design](ux.md)
 3. [Technical design](tech.md)
 4. [Handover](handover.md)
+5. [Implementation plan](plan.md)
 
 ## Related work
 
-- [Game Table MCP](../archive/game-table-mcp/summary.md)
+- [Game Table MCP](../game-table-mcp/summary.md)

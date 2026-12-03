@@ -26,6 +26,7 @@
   "agent_disabled": "Agent is disabled.",
   "agent_game_busy": "Another Agent turn is active for this game.",
   "agent_context_changed": "Game information changed. Send your message again.",
+  "agent_request_conflict": "This request is already in use. Check Agent history before sending it again.",
   "agent_busy": "Agent is busy. Try again shortly.",
   "agent_failed": "The Agent could not complete this turn.",
   "agent_unavailable": "Agent is temporarily unavailable.",

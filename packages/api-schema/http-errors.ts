@@ -96,6 +96,8 @@ const invitation = { ERR01: "conflict" };
 const game = "/api/games/:gameId";
 const operations: Record<string, CodeMap> = {
   "POST /api/mcp": { ERR01: "unauthorized" },
+  "GET /api/account/agent-settings": { ERR01: "unauthorized" },
+  "PUT /api/account/agent-settings/:surface": { ERR01: "unauthorized" },
   "GET /api/account/mcp-keys": { ERR01: "unauthorized" },
   "POST /api/account/mcp-keys": { ERR01: "unauthorized" },
   "DELETE /api/account/mcp-keys/:keyId": { ERR01: "unauthorized" },
@@ -142,6 +144,7 @@ const operations: Record<string, CodeMap> = {
     ERR05: "agent_failed",
     ERR06: "agent_unavailable",
     ERR07: "agent_timeout",
+    ERR08: "agent_request_conflict",
     ERR40: "agent_message_length",
   },
   [`POST ${game}/classes`]: { ...create, ERR02: "stale_revision" },

@@ -1,5 +1,5 @@
 import { publicRequest, request } from "../../shared/api";
-import type { Account } from "./types";
+import type { Account, ApprovalMode, ApprovalSettings, ApprovalSurface } from "./types";
 import type { operations } from "@rpg-engine/api-schema";
 
 function authRequest<T>(path: string, body?: Record<string, string>): Promise<T> {
@@ -32,4 +32,11 @@ export const authApi = {
     ),
   revokeMcpKey: (id: string) =>
     request<void>(`/api/account/mcp-keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  approvalSettings: (signal: AbortSignal) =>
+    request<ApprovalSettings>("/api/account/agent-settings", { signal, cache: "no-store" }),
+  setApprovalMode: (surface: ApprovalSurface, approvalMode: ApprovalMode) =>
+    request<operations["setAgentApprovalSetting"]["responses"][200]["content"]["application/json"]>(
+      `/api/account/agent-settings/${surface}`,
+      { method: "PUT", body: JSON.stringify({ approvalMode }) },
+    ),
 };

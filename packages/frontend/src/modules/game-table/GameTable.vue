@@ -677,6 +677,9 @@ async function removeEntry(entry: ThrowRecord) {
           }
         "
       >
+        <template #actions>
+          <slot name="extra-edge-actions" />
+        </template>
         <template #close>
           <UButton
             class="ml-auto"

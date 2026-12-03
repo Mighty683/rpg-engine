@@ -1,6 +1,6 @@
 # GM agent auto-approval UX
 
-See the [user story](story.md), [UX guidelines](../../spec/ux.md), and [UI conventions](../../spec/ui.md).
+See the [user story](story.md), [UX guidelines](../../../spec/ux.md), and [UI conventions](../../../spec/ui.md).
 
 ## Domain language
 
@@ -61,9 +61,9 @@ If the GM turns auto-approval off while an action is pending, check the current 
 | “Turn off auto-approval.” | “MCP is back to manual review in all games you GM.” |
 | “Which approval mode is active?” | “MCP is in auto-approval mode.” |
 
-- **In-game Agent.** Add a switch labeled **Auto-approval** to the chat header so it stays visible while the transcript scrolls. Show **Manual review** when off and **Auto-approval on** when on. Give the switch a stable accessible name and indicate that the setting applies to all games the GM runs. Disable it until the saved mode is known and during a save. Show **Checking approval mode…** while loading and **Approval mode unavailable** with **Retry** if the mode cannot be read. Use the existing toast pattern for API errors. Reuse the review cards and roll result view already wired into the panel. [AgentPanel](../../../packages/frontend/src/modules/agent/AgentPanel.vue) · [AgentTable](../../../packages/frontend/src/modules/agent/AgentTable.vue)
-- **Account Settings.** Add a switch labeled **Auto-approval** in the **Agent** section and a separate **Auto-approval** switch in **Game Table MCP**, beside the API keys. Give each switch helper text naming the surface and its scope across all games the account GMs. Off means **Manual review**. While loading, show placeholders until the saved values are known. If loading fails, offer **Retry** and show an error toast. Reopening Settings shows the last saved value for each switch. [AccountSettingsView](../../../packages/frontend/src/modules/auth/AccountSettingsView.vue)
-- **External client chat.** Acknowledge mode changes in chat and state that they apply across the account. Report the active mode when asked. Mark successful actions with **Auto-applied** and the result, such as “Auto-applied. Nera has 16 HP remaining.” Name the game when the target would be unclear. The external client's own tool permissions still apply. [Existing MCP action tools](../../../packages/backend/src/application/mcp-actions.ts)
+- **In-game Agent.** Add a switch labeled **Auto-approval** to the chat header so it stays visible while the transcript scrolls. Show **Manual review** when off and **Auto-approval on** when on. Give the switch a stable accessible name. Account Settings describes the account-wide scope. Disable it until the saved mode is known and during a save. Show **Checking approval mode…** while loading and **Approval mode unavailable** with **Retry** if the mode cannot be read. Use the existing toast pattern for API errors. Reuse the review cards and roll result view already wired into the panel. [AgentPanel](../../../../packages/frontend/src/modules/agent/AgentPanel.vue) · [AgentTable](../../../../packages/frontend/src/modules/agent/AgentTable.vue)
+- **Account Settings.** Add a switch labeled **Auto-approval** in the **Agent** section and a separate **Auto-approval** switch in **Game Table MCP**, beside the API keys. Give each switch helper text naming the surface and its scope across all games the account GMs. Off means **Manual review**. While loading, show placeholders until the saved values are known. If loading fails, offer **Retry** and show an error toast. Reopening Settings shows the last saved value for each switch. [AccountSettingsView](../../../../packages/frontend/src/modules/auth/AccountSettingsView.vue)
+- **External client chat.** Acknowledge mode changes in chat and state that they apply across the account. Report the active mode when asked. Mark successful actions with **Auto-applied** and the result, such as “Auto-applied. Nera has 16 HP remaining.” Name the game when the target would be unclear. The external client's own tool permissions still apply. [Existing MCP action tools](../../../../packages/backend/src/application/mcp-actions.ts)
 
 ## Prototype decisions
 

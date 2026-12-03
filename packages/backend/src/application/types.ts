@@ -1,9 +1,15 @@
 import type {
+  AgentAction,
   AgentHistory,
   AgentProvider,
   AgentReadDependencies,
+  AgentRunContext,
   AgentToolFactory,
+  AgentToolSummary,
+  AgentTurn,
+  GameActionApplier,
 } from "../modules/agent/types.ts";
+import type { ApprovalPreferences } from "../modules/auth/types.ts";
 import type { GameClassStore } from "../modules/class-catalog/types.ts";
 import type { Database, DatabaseTransaction } from "../database/types.ts";
 import type {
@@ -45,9 +51,30 @@ export type AgentDependencies = AgentReadDependencies & {
   shutdown: AbortSignal;
   countTurn(accountId: string): Promise<{ totalHits: number; resetTime: Date | undefined }>;
   proposals?: AgentToolFactory;
+  autoApproval: AgentAutoApproval;
+};
+export interface AgentAutoApproval {
+  revision(accountId: string): Promise<bigint | undefined>;
+  apply(
+    context: AgentRunContext,
+    revision: bigint,
+    turn: { id: string; message: string; tools: AgentToolSummary[]; action: AgentAction },
+  ): Promise<AgentTurn | undefined>;
+}
+export type AgentAutoApprovalDependencies = {
+  database: Database;
+  preferencesFor: (db: Database | DatabaseTransaction) => ApprovalPreferences;
+  gameAccessFor: GameAccessFactory;
+  history: Pick<AgentHistory, "insert">;
+  applyAction: GameActionApplier;
 };
 export interface AgentUsage {
   input: number;
   output: number;
   calls: number;
 }
+export type ActiveAgentTurn = Pick<AgentRunContext, "idempotencyKey"> & {
+  accountId: string;
+  message: string;
+  finished: Promise<void>;
+};

@@ -2,6 +2,7 @@ import { Controller, RequestError, Route } from "arrow-express";
 import { badRequest, validationError } from "../../shared/http/errors.ts";
 import { routeId } from "../../shared/http/route-id.ts";
 import { compileSchema } from "../../shared/validation/parse.ts";
+import { uuidSchema } from "../../shared/validation/schema.ts";
 import type { AuthService } from "../auth/types.ts";
 import type { GamesService } from "../games/types.ts";
 import { requireAgentGm } from "./history.ts";
@@ -9,6 +10,7 @@ import { agentTurnInputSchema } from "./schema.ts";
 import type { AgentContext, AgentHistory, AgentRuntime } from "./types.ts";
 
 const validateInput = compileSchema(agentTurnInputSchema);
+const validateIdempotencyKey = compileSchema(uuidSchema);
 function messageFrom(body: unknown) {
   if (
     typeof body !== "object" ||
@@ -37,6 +39,7 @@ function pageFrom(query: Record<string, unknown>) {
 const accessErrors: Record<string, number> = {
   agent_game_busy: 409,
   agent_context_changed: 409,
+  agent_request_conflict: 409,
   agent_busy: 429,
   rate_limited: 429,
   agent_failed: 502,
@@ -94,6 +97,9 @@ export function agentController({
         .path("turns")
         .handler(async (request, response, context) => {
           const message = messageFrom(request.body);
+          const key = request.get("Idempotency-Key");
+          if (key !== undefined && !validateIdempotencyKey(key))
+            badRequest("Invalid turn identifier.");
           const abort = new AbortController();
           const cancel = () => abort.abort();
           response.once("close", cancel);
@@ -108,6 +114,7 @@ export function agentController({
               {
                 ...context,
                 requestId: response.locals.requestId,
+                idempotencyKey: key?.toLowerCase(),
                 reauthorize,
                 signal: abort.signal,
               },

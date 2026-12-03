@@ -93,14 +93,20 @@ function onScroll() {
           <span class="sr-only">{{ tr("ui.you") }}</span>
           {{ message.text }}
         </p>
-        <div
-          v-else-if="!message.roll"
-          class="min-w-0 max-w-[90%] rounded-panel bg-elevated px-small py-tight"
-        >
+        <div v-else class="min-w-0 max-w-[90%] space-y-tight">
           <span class="sr-only">{{ tr("ui.agent") }}</span>
-          <AgentMarkdown :text="message.text" />
+          <p
+            v-if="message.autoApplied"
+            class="text-small font-semibold"
+            data-testid="agent-auto-applied"
+          >
+            {{ tr("accountSettings.autoApplied") }}
+          </p>
+          <div v-if="!message.roll" class="rounded-panel bg-elevated px-small py-tight">
+            <AgentMarkdown :text="message.text" />
+          </div>
+          <slot name="after-message" :message="message" />
         </div>
-        <slot name="after-message" :message="message" />
       </div>
     </div>
     <p v-if="busy" class="px-small pb-tight text-small text-muted" role="status">

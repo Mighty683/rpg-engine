@@ -59,7 +59,7 @@ export interface paths {
         put?: never;
         /**
          * Ask the Agent about the current game
-         * @description Requires current GM ownership and the application's write Origin check. The server builds context using the GM table view, including hidden NPCs, relevant GM notes, public throws and the GM’s own private throws. Completed turns are persisted and return text, tool summaries, and optionally a proposal for user review. The proposal is input to the existing game workflow and grants no authority.
+         * @description Requires current GM ownership and the application's write Origin check. The server builds context using the GM table view, including hidden NPCs, relevant GM notes, public throws and the GM’s own private throws. Completed turns are persisted and return text, tool summaries, and optionally a manual proposal or a committed automatic result. Supply an Idempotency-Key to enable automatic application according to the saved Agent mode and safely retry the same turn.
          */
         post: operations["sendGameAgentTurn"];
         delete?: never;
@@ -269,6 +269,46 @@ export interface paths {
         put?: never;
         /** Sign out */
         post: operations["signOut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/agent-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the account's in-game Agent and Game Table MCP approval modes */
+        get: operations["getAgentApprovalSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/agent-settings/{surface}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The in-game Agent or Game Table MCP. */
+                surface: "agent" | "mcp";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the selected approval mode for every game the account GMs
+         * @description Requires the application Origin. Account Settings can update either surface. The in-game Agent chat header updates the Agent surface through this same operation. Repeating the current mode is idempotent.
+         */
+        put: operations["setAgentApprovalSetting"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -874,12 +914,8 @@ export interface components {
                 message: components["schemas"]["AgentMessage"];
                 tools: components["schemas"]["AgentToolSummary"][];
                 reply: string;
-                roll?: {
-                    characterName: string;
-                    equipmentName: string | null;
-                    private: boolean;
-                    outcome: components["schemas"]["ThrowOutcome"];
-                };
+                roll?: components["schemas"]["AgentRollResult"];
+                autoApplied?: boolean;
             }[];
         };
         /** @description User text. The server trims it and rejects whitespace-only input. */
@@ -898,6 +934,15 @@ export interface components {
             /** @description Server-authored summaries of completed reads and prepared actions, in execution order. */
             tools: components["schemas"]["AgentToolSummary"][];
             action?: components["schemas"]["RollProposal"] | components["schemas"]["CharacterEditProposal"] | components["schemas"]["NpcEditProposal"];
+            /** @description The action was applied automatically and its result is committed. */
+            autoApplied?: boolean;
+            roll?: components["schemas"]["AgentRollResult"];
+        };
+        AgentRollResult: {
+            characterName: string;
+            equipmentName: string | null;
+            private: boolean;
+            outcome: components["schemas"]["ThrowOutcome"];
         };
         RollProposal: {
             /** @constant */
@@ -1039,6 +1084,18 @@ export interface components {
                     [key: string]: string;
                 };
             };
+        };
+        /**
+         * @description The mode for one surface across all games the authenticated account GMs.
+         * @enum {string}
+         */
+        ApprovalMode: "manual_review" | "auto_approval";
+        AgentApprovalSettings: {
+            agentApprovalMode: components["schemas"]["ApprovalMode"];
+            mcpApprovalMode: components["schemas"]["ApprovalMode"];
+        };
+        AgentApprovalSetting: {
+            approvalMode: components["schemas"]["ApprovalMode"];
         };
         McpApiKey: {
             id: components["schemas"]["Id"];
@@ -1993,7 +2050,10 @@ export interface operations {
     sendGameAgentTurn: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Client-generated turn UUID. Reuse it for retries of the same request. */
+                "Idempotency-Key"?: components["schemas"]["Id"];
+            };
             path: {
                 gameId: components["parameters"]["gameId"];
             };
@@ -2019,7 +2079,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description Another turn is active in this game (ERR02), or visibility narrowed during the turn (ERR03). */
+            /** @description Another turn is active in this game (ERR02), context changed (ERR03), or the turn ID is unavailable for replay (ERR08). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2449,6 +2509,70 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["ServerError"];
+            503: components["responses"]["DatabaseUnavailable"];
+        };
+    };
+    getAgentApprovalSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Both confirmed approval modes for the authenticated account. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentApprovalSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["ServerError"];
+            503: components["responses"]["DatabaseUnavailable"];
+        };
+    };
+    setAgentApprovalSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The in-game Agent or Game Table MCP. */
+                surface: "agent" | "mcp";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "approvalMode": "auto_approval"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AgentApprovalSetting"];
+            };
+        };
+        responses: {
+            /** @description Confirmed approval mode for the selected surface. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentApprovalSetting"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["RateLimited"];
             500: components["responses"]["ServerError"];
             503: components["responses"]["DatabaseUnavailable"];
         };

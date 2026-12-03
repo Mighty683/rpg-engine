@@ -8,8 +8,10 @@ import { useQueryErrorToast } from "../../shared/useQueryErrorToast";
 import AccountSettingsView from "./AccountSettingsView.vue";
 import { account } from "./session";
 import type { McpKey } from "./types";
+import { useApprovalSettings } from "./useApprovalSettings";
 
 const { auth } = useApiServices();
+const { agent, mcp, save: saveApproval, refresh: refreshApproval } = useApprovalSettings();
 const queryClient = useQueryClient();
 const toast = useToast();
 const queryKey = ["accounts", account.value?.id, "mcp-keys"];
@@ -106,6 +108,10 @@ async function revoke() {
     :secret="secret"
     :selected="selected"
     :revoking="revoking"
+    :agent-approval="agent"
+    :mcp-approval="mcp"
+    @approval="saveApproval"
+    @refresh-approval="refreshApproval"
     @refresh="refresh"
     @issue="issue"
     @copy="copy"

@@ -49,7 +49,7 @@ function proposal(
   try {
     const input = ctx.parseThrow({ setup, private: privateRoll, sourceThrowId });
     return {
-      label: "Prepared roll for review",
+      label: "Prepared roll",
       data: { prepared: true, setup: input.setup, private: privateRoll, detail },
       action: { kind: "roll", input, ...(targetLabel ? { targetLabel } : {}) },
     };

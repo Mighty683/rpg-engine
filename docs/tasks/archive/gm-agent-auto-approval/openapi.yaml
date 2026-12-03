@@ -16,17 +16,17 @@ paths:
           description: Both confirmed approval modes for the authenticated account.
           headers:
             Cache-Control:
-              $ref: ../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
+              $ref: ../../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentApprovalSettings"
         "401":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
         "500":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
         "503":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable
   /api/account/agent-settings/{surface}:
     parameters:
       - name: surface
@@ -60,28 +60,28 @@ paths:
           description: Confirmed approval mode for the selected surface.
           headers:
             Cache-Control:
-              $ref: ../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
+              $ref: ../../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentApprovalSetting"
         "400":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest
         "401":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
         "403":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden
         "413":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge
         "429":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/RateLimited
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/RateLimited
         "500":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
         "503":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable
   /api/games/{gameId}/agent/status:
     parameters:
-      - $ref: ../../../packages/api-schema/openapi.yaml#/components/parameters/gameId
+      - $ref: ../../../../packages/api-schema/openapi.yaml#/components/parameters/gameId
     get:
       operationId: getGameAgentStatus
       security:
@@ -94,7 +94,7 @@ paths:
           in: query
           description: Exclusive turn ID from this GM transcript. Omit to read the latest page.
           schema:
-            $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+            $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Id
         - name: limit
           in: query
           schema:
@@ -112,26 +112,26 @@ paths:
             chronological order.
           headers:
             Cache-Control:
-              $ref: ../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
+              $ref: ../../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentStatus"
         "400":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest
         "401":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
         "403":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden
         "404":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/NotFound
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/NotFound
         "500":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
         "503":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable
   /api/games/{gameId}/agent/turns:
     parameters:
-      - $ref: ../../../packages/api-schema/openapi.yaml#/components/parameters/gameId
+      - $ref: ../../../../packages/api-schema/openapi.yaml#/components/parameters/gameId
     post:
       operationId: sendGameAgentTurn
       x-error-codes:
@@ -160,7 +160,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/AgentTurnInput
+              $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/AgentTurnInput
             examples:
               weaponAttack:
                 value:
@@ -180,30 +180,30 @@ paths:
           description: Completed turn.
           headers:
             Cache-Control:
-              $ref: ../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
+              $ref: ../../../../packages/api-schema/openapi.yaml#/components/headers/NoStore
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentTurn"
         "400":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/BadRequest
         "401":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Unauthorized
         "403":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/Forbidden
         "404":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/NotFound
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/NotFound
         "409":
           description: Another turn is active in this game (ERR02), context changed (ERR03), or the turn
             ID is unavailable for replay (ERR08).
           content:
             application/json:
               schema:
-                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+                $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Error
         "413":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge
         "422":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ValidationError
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/ValidationError
         "429":
           description: Account rate limit or Agent concurrency limit. Code ERR86 or ERR04.
           headers:
@@ -214,44 +214,44 @@ paths:
           content:
             application/json:
               schema:
-                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+                $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Error
         "500":
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/responses/ServerError
         "502":
           description: Invalid provider response or exhausted tool-call budget. Code ERR05.
           content:
             application/json:
               schema:
-                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+                $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Error
         "503":
           description: Agent disabled, provider temporarily unavailable, or database busy. Code ERR01,
             ERR06, or ERR88.
           content:
             application/json:
               schema:
-                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+                $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Error
         "504":
           description: Turn deadline exceeded. Code ERR07.
           content:
             application/json:
               schema:
-                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Error
+                $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Error
       parameters:
         - name: Idempotency-Key
           in: header
           description: Client-generated turn UUID. Reuse it for retries of the same request.
           schema:
-            $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+            $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Id
   /api/mcp:
-    $ref: ../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp
+    $ref: ../../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp
 components:
   securitySchemes:
     sessionCookie:
-      $ref: ../../../packages/api-schema/openapi.yaml#/components/securitySchemes/sessionCookie
+      $ref: ../../../../packages/api-schema/openapi.yaml#/components/securitySchemes/sessionCookie
     csrfToken:
-      $ref: ../../../packages/api-schema/openapi.yaml#/components/securitySchemes/csrfToken
+      $ref: ../../../../packages/api-schema/openapi.yaml#/components/securitySchemes/csrfToken
     mcpBearer:
-      $ref: ../../../packages/api-schema/openapi.yaml#/components/securitySchemes/mcpBearer
+      $ref: ../../../../packages/api-schema/openapi.yaml#/components/securitySchemes/mcpBearer
   schemas:
     ApprovalMode:
       type: string
@@ -293,7 +293,7 @@ components:
         nextBefore:
           description: Exclusive cursor for the next older page, or null at the beginning of history.
           oneOf:
-            - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+            - $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Id
             - type: "null"
         turns:
           type: array
@@ -308,17 +308,17 @@ components:
               - reply
             properties:
               id:
-                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+                $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Id
               author:
                 type: string
                 description: Display name of the sender.
               message:
-                $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/AgentMessage
+                $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/AgentMessage
               tools:
                 type: array
                 maxItems: 10
                 items:
-                  $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/AgentToolSummary
+                  $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/AgentToolSummary
               reply:
                 type: string
                 minLength: 1
@@ -338,7 +338,7 @@ components:
         - tools
       properties:
         id:
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/Id
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/Id
         reply:
           type: string
           minLength: 1
@@ -347,14 +347,14 @@ components:
           type: array
           maxItems: 10
           items:
-            $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/AgentToolSummary
+            $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/AgentToolSummary
           description: Server-authored summaries of completed reads and prepared actions, in execution
             order.
         action:
           oneOf:
-            - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/RollProposal
-            - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/CharacterEditProposal
-            - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/NpcEditProposal
+            - $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/RollProposal
+            - $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/CharacterEditProposal
+            - $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/NpcEditProposal
         autoApplied:
           type: boolean
           description: The action was applied automatically and its result is committed.
@@ -378,4 +378,4 @@ components:
         private:
           type: boolean
         outcome:
-          $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/ThrowOutcome
+          $ref: ../../../../packages/api-schema/openapi.yaml#/components/schemas/ThrowOutcome

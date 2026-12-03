@@ -6,6 +6,26 @@ export type CredentialsInput = ApiSchema["Login"];
 export type CredentialsValidation = CredentialsInput & { fields: ValidationFields };
 
 type Account = ApiSchema["Account"];
+
+export type ApprovalSurface = "agent" | "mcp";
+export type ApprovalMode = ApiSchema["ApprovalMode"];
+type ApprovalPreference = { mode: ApprovalMode; revision: bigint };
+
+export interface ApprovalPreferences {
+  /** Take a shared account lock when reading inside an automatic action transaction. */
+  read(
+    accountId: string,
+    surface: ApprovalSurface,
+    options?: { lock?: boolean },
+  ): Promise<ApprovalPreference | null>;
+  readAll(accountId: string): Promise<ApiSchema["AgentApprovalSettings"] | null>;
+  set(
+    accountId: string,
+    surface: ApprovalSurface,
+    mode: ApprovalMode,
+  ): Promise<ApprovalPreference | null>;
+}
+
 export interface AuthService {
   requireActor(request: Request): Promise<Actor>;
   requireWriteOrigin(request: Request): void;

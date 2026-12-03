@@ -1,11 +1,39 @@
 import { tr } from "../../shared/i18n";
 import { useToast } from "@nuxt/ui/composables";
-import { computed, onScopeDispose, ref, shallowRef } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, type Ref } from "vue";
 import { useApiServices } from "../../shared/api-services";
+import { newUuid } from "../../shared/uuid";
 import type { AgentAction, ChatMessage, HistoryTurn } from "./types";
 
 function uniqueTurns(turns: HistoryTurn[]) {
   return [...new Map(turns.map((turn) => [turn.id, turn])).values()];
+}
+
+function trackUnconfirmedTurns(draft: Ref<string>) {
+  const keys = new Map<string, string>();
+  let restored: string | undefined;
+  return {
+    keyFor: (message: string) => keys.get(message) ?? newUuid(),
+    finish: (message: string) => keys.delete(message),
+    fail(message: string, key: string, error: unknown) {
+      const { status } = error as { status?: number };
+      if (status === undefined || status >= 500) keys.set(message, key);
+      else keys.delete(message);
+    },
+    acknowledge(rows: readonly HistoryTurn[]) {
+      for (const { id, message } of rows) {
+        if (keys.get(message) !== id) continue;
+        if (restored === id && draft.value === message) draft.value = "";
+        keys.delete(message);
+      }
+    },
+    restore(message: string, key: string) {
+      if (!draft.value && keys.get(message) === key) {
+        restored = key;
+        draft.value = message;
+      }
+    },
+  };
 }
 
 export function useAgentChat(gameId: string) {
@@ -31,6 +59,7 @@ export function useAgentChat(gameId: string) {
   let loadingOlder = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let failed = false;
+  const retries = trackUnconfirmedTurns(draft);
 
   const messages = computed(() =>
     [...turns.value, ...awaitingPage.value]
@@ -41,7 +70,13 @@ export function useAgentChat(gameId: string) {
           role: "tool" as const,
           text: tool.label,
         })),
-        { id: turn.id + "-reply", role: "agent", text: turn.reply, roll: turn.roll },
+        {
+          id: turn.id + "-reply",
+          role: "agent",
+          text: turn.reply,
+          roll: turn.roll,
+          autoApplied: turn.autoApplied,
+        },
       ])
       .concat(pending.value ? [pending.value] : []),
   );
@@ -81,6 +116,7 @@ export function useAgentChat(gameId: string) {
       if (signal.aborted || pending.value || version !== rollVersion) return;
       if (!loaded || !turns.value.length) nextBefore.value = cursor;
       const updates = new Map(rows.map((turn) => [turn.id, turn]));
+      retries.acknowledge(rows);
       turns.value = [
         ...turns.value.map((turn) => updates.get(turn.id) ?? turn),
         ...rows.filter((turn) => !known.has(turn.id)),
@@ -110,6 +146,7 @@ export function useAgentChat(gameId: string) {
     try {
       const page = await agent.status(gameId, signal, cursor);
       if (signal.aborted) return;
+      retries.acknowledge(page.turns);
       turns.value = uniqueTurns([...page.turns, ...turns.value]);
       nextBefore.value = page.nextBefore;
     } catch (error) {
@@ -122,12 +159,14 @@ export function useAgentChat(gameId: string) {
   async function submit() {
     const message = draft.value.trim();
     if (!message || !available.value || busy.value) return;
+    const key = retries.keyFor(message);
     sending.value = true;
     pending.value = { id: "pending-user", role: "user", text: message };
     draft.value = "";
     try {
-      const turn = await agent.submit(gameId, message, signal);
+      const turn = await agent.submit(gameId, message, signal, key);
       if (signal.aborted) return;
+      retries.finish(message);
       pending.value = undefined;
       if (!turns.value.some((row) => row.id === turn.id)) {
         awaitingPage.value = [...awaitingPage.value, { ...turn, message, author: "GM" }];
@@ -138,7 +177,9 @@ export function useAgentChat(gameId: string) {
     } catch (error) {
       pending.value = undefined;
       report(error, tr("ui.couldNotCompleteTheAgentTurn"));
+      retries.fail(message, key, error);
       await refresh();
+      if (!signal.aborted) retries.restore(message, key);
     } finally {
       sending.value = false;
     }

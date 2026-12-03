@@ -9,10 +9,11 @@ export const agentApi = {
       cache: "no-store",
     });
   },
-  submit(gameId: string, message: string, signal: AbortSignal) {
+  submit(gameId: string, message: string, signal: AbortSignal, idempotencyKey: string) {
     return request<AgentTurn>(`/api/games/${gameId}/agent/turns`, {
       method: "POST",
       body: JSON.stringify({ message }),
+      headers: { "Idempotency-Key": idempotencyKey },
       signal,
     });
   },

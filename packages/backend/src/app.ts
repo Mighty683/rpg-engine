@@ -1,5 +1,7 @@
 import { createMcpReadTools } from "./application/mcp-tools.ts";
-import { createMcpActionApplier, createMcpActionTools } from "./application/mcp-actions.ts";
+import { createMcpActionTools, createMcpApprovalTools } from "./application/mcp-actions.ts";
+import { createGameActionApplier } from "./application/game-action.ts";
+import { createAgentAutoApproval } from "./application/agent-auto-approval.ts";
 import { createMcpRoute } from "./modules/mcp/controller.ts";
 import { createMcpProposalService, scheduleMcpProposalExpiry } from "./modules/mcp/proposals.ts";
 import { noteEmbeddingDimensions } from "./modules/game-notes/passages.ts";
@@ -41,6 +43,8 @@ import type { Database } from "./database/types.ts";
 import { createGameEvents, eventStreamOptions } from "./modules/events/streams.ts";
 import { createSessionService } from "./modules/auth/sessions.ts";
 import { createAuthService } from "./modules/auth/factory.ts";
+import { createApprovalPreferences } from "./modules/auth/approval-preferences.ts";
+import { approvalPreferencesController } from "./modules/auth/approval-preferences-controller.ts";
 import { createGameAccessService } from "./modules/games/service.ts";
 import { createGamesService } from "./modules/games/factory.ts";
 import { createCharactersService } from "./modules/characters/factory.ts";
@@ -107,6 +111,7 @@ export function createApplication(
   const events = createGameEvents(streamOptions);
   const sessions = createSessionService(database);
   const auth = createAuthService(database, config, events, sessions);
+  const approvalPreferences = createApprovalPreferences(database);
   const mcpKeys = createMcpKeyService(database);
   const games = createGamesService(database);
   const classCatalog = createClassCatalogService({
@@ -200,6 +205,30 @@ export function createApplication(
   agentRate.init({ windowMs: 60_000 });
   const shutdown = new AbortController();
   const rollTools = createRollTools(parseCreateRequest);
+  const applyGameAction = createGameActionApplier({
+    async roll(scope, access, actor, gameId, input) {
+      await requirePreparedThrowVisibility(readersFor(scope.tx).npcs, gameId, input);
+      return (
+        await createThrowInTransaction({ readersFor, events }, scope, access, actor, gameId, input)
+      ).record;
+    },
+    async editCharacter(scope, access, gameId, { characterId, expectedRevision, changes }) {
+      await requireActiveCharacter(scope.tx, gameId, characterId);
+      return (
+        await updateWorkspaceCharacterInTransaction(
+          events,
+          scope,
+          access,
+          gameId,
+          characterId,
+          expectedRevision,
+          changes,
+        )
+      ).revision;
+    },
+    editNpc: (scope, gameId, { npcId, expectedRevision, changes }) =>
+      applyNpcProfileChanges(scope, events, gameId, npcId, expectedRevision, changes),
+  });
   const agent = provider
     ? createAgentRuntime({
         characters,
@@ -207,6 +236,13 @@ export function createApplication(
         throws,
         notes: gameNotesRetrieval,
         history: agentHistory,
+        autoApproval: createAgentAutoApproval({
+          database,
+          gameAccessFor: createGameAccessService,
+          preferencesFor: createApprovalPreferences,
+          applyAction: applyGameAction,
+          history: agentHistory,
+        }),
         provider,
         proposals: (context) => [...rollTools(context), ...createEditTools(context)],
         shutdown: shutdown.signal,
@@ -218,43 +254,15 @@ export function createApplication(
   const proposals = createMcpProposalService(
     database,
     createGameAccessService,
-    createMcpActionApplier({
-      async roll(scope, access, actor, gameId, input) {
-        await requirePreparedThrowVisibility(readersFor(scope.tx).npcs, gameId, input);
-        return (
-          await createThrowInTransaction(
-            { readersFor, events },
-            scope,
-            access,
-            actor,
-            gameId,
-            input,
-          )
-        ).record;
-      },
-      async editCharacter(scope, access, gameId, { characterId, expectedRevision, changes }) {
-        await requireActiveCharacter(scope.tx, gameId, characterId);
-        return (
-          await updateWorkspaceCharacterInTransaction(
-            events,
-            scope,
-            access,
-            gameId,
-            characterId,
-            expectedRevision,
-            changes,
-          )
-        ).revision;
-      },
-      editNpc: (scope, gameId, { npcId, expectedRevision, changes }) =>
-        applyNpcProfileChanges(scope, events, gameId, npcId, expectedRevision, changes),
-    }),
+    applyGameAction,
+    createApprovalPreferences,
   );
   const stopProposalExpiry = scheduleMcpProposalExpiry(proposals);
   const mcpAccess = { games, characters, npcs, throws, notes: gameNotesRetrieval };
   const mcp = createMcpRoute({
     tools: [
       ...createMcpReadTools(mcpAccess),
+      ...createMcpApprovalTools(proposals),
       ...createMcpActionTools({ ...mcpAccess, proposals }, [
         createRollTool(parseCreateRequest, true),
         ...agentEditTools,
@@ -288,7 +296,13 @@ export function createApplication(
     options.mutationLimits,
   );
   app.use(
-    ["/api/games", "/api/invitations", "/api/library", "/api/account/mcp-keys"],
+    [
+      "/api/games",
+      "/api/invitations",
+      "/api/library",
+      "/api/account/mcp-keys",
+      "/api/account/agent-settings",
+    ],
     limitMutations,
   );
   const routes = Application()
@@ -296,6 +310,7 @@ export function createApplication(
     .registerControllers(
       authController({ auth, config }),
       accountKeysController(auth, mcpKeys),
+      approvalPreferencesController({ preferences: approvalPreferences, auth }),
       agentController({
         auth,
         games,

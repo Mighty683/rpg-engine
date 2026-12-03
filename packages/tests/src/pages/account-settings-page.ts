@@ -32,6 +32,17 @@ export class AccountSettingsPage {
   get revocationToast() {
     return this.page.getByTestId("mcp-revoked-toast");
   }
+  approval(surface: "agent" | "mcp") {
+    return this.page.getByTestId(`settings-${surface}-auto-approval`);
+  }
+
+  get approvalSaveUnconfirmed() {
+    return this.page.getByText("Could not confirm the approval mode save.", { exact: true });
+  }
+
+  loseNextApprovalResponse() {
+    return this.loseNextMutationResponse("/api/account/agent-settings/agent", "PUT", 200);
+  }
 
   row(id: string) {
     return this.page.getByTestId(`mcp-key-${id.slice(0, 8)}`);
@@ -60,15 +71,20 @@ export class AccountSettingsPage {
   }
 
   loseNextCreationResponse() {
+    return this.loseNextMutationResponse(keysPath, "POST", 201);
+  }
+
+  private loseNextMutationResponse(path: string, method: "PUT" | "POST", expectedStatus: number) {
     let responsePending = true;
-    return this.page.route(`**${keysPath}`, async (route) => {
-      if (!responsePending || route.request().method() !== "POST") {
+    return this.page.route(`**${path}`, async (route) => {
+      if (!responsePending || route.request().method() !== method) {
         await route.continue();
         return;
       }
       responsePending = false;
       const response = await route.fetch();
-      if (response.status() !== 201) throw new Error(`Key creation failed (${response.status()}).`);
+      if (response.status() !== expectedStatus)
+        throw new Error(`${method} ${path} returned ${response.status()}.`);
       await route.abort();
     });
   }

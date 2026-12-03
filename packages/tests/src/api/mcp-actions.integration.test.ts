@@ -1,41 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vite-plus/test";
 import { createApiFixture, type ApiFixture } from "./fixtures.ts";
+import { openGameEventStream, type StreamReader } from "./game-event-fixture.ts";
 import { callMcpTool, issueMcpKey, mcpRpc } from "./mcp-fixture.ts";
 
 const rollArgs = { kind: "free", dice: [10, 10], private: false };
-type StreamReader = ReadableStreamDefaultReader<Uint8Array>;
-
-async function stream(fixture: ApiFixture, actor: string, readers: StreamReader[]) {
-  const response = await fixture.request(`/games/${fixture.ids.game}/events`, actor);
-  expect(response.status).toBe(200);
-  const reader = response.body!.getReader();
-  readers.push(reader);
-  const decoder = new TextDecoder();
-  let buffer = "";
-  return async function event() {
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      while (!buffer.includes("\n\n")) {
-        const { done, value } = await Promise.race([
-          reader.read(),
-          new Promise<never>((_, reject) => {
-            timeout = setTimeout(() => reject(new Error("Expected a game event")), 1800);
-          }),
-        ]);
-        clearTimeout(timeout);
-        if (done) throw new Error("Game event stream ended");
-        buffer += decoder.decode(value, { stream: true });
-      }
-      const end = buffer.indexOf("\n\n");
-      const next = buffer.slice(0, end);
-      buffer = buffer.slice(end + 2);
-      return next;
-    } finally {
-      clearTimeout(timeout);
-    }
-  };
-}
 
 async function actions(fixture: ApiFixture, actor = "gm") {
   const { secret, key } = await issueMcpKey(fixture, actor);
@@ -47,6 +16,8 @@ async function actions(fixture: ApiFixture, actor = "gm") {
     secret,
     call,
     apply: (proposalId: string) => call("apply_proposal", { proposalId }),
+    applyAutomatically: (proposalId: string) =>
+      call("apply_proposal", { proposalId, approval: "automatic" }),
   };
 }
 
@@ -96,8 +67,8 @@ it("MCP-API-07 prepares and applies each roll once, with post-commit audience-sc
   try {
     const { call, apply, key } = await actions(f);
     await seedNpc(f);
-    const gm = await stream(f, "gm", readers);
-    const player = await stream(f, "player", readers);
+    const gm = await openGameEventStream(f, "gm", readers);
+    const player = await openGameEventStream(f, "player", readers);
     expect(await gm()).toBe(": connected");
     expect(await player()).toBe(": connected");
     const publicRoll = await call("prepare_throw", { ...rollArgs, note: "Cross the bridge" });
@@ -193,6 +164,219 @@ it("MCP-API-07 prepares and applies each roll once, with post-commit audience-sc
   }
 });
 
+it("GMA-API-02 shares MCP mode across keys and GM games while preserving Agent mode", async () => {
+  const f = await createApiFixture("mcp_approval_modes");
+  try {
+    const { game, gm, otherGame } = f.ids;
+    await f.pool.query("UPDATE games SET gm_account_id=$2 WHERE id=$1", [otherGame, gm]);
+    const owner = await actions(f);
+    const sibling = await actions(f);
+    const player = await actions(f, "player");
+    const outsider = await actions(f, "outsider");
+    const mode = (secret: string) => callMcpTool(f, secret, "get_approval_mode");
+    const setMode = (secret: string, approvalMode: string) =>
+      callMcpTool(f, secret, "set_approval_mode", { approvalMode });
+
+    expect(await mode(owner.secret)).toMatchObject({
+      isError: false,
+      data: { approvalMode: "manual_review" },
+    });
+    expect(
+      await callMcpTool(f, owner.secret, "set_approval_mode", {
+        approvalMode: "auto_approval",
+        surface: "agent",
+      }),
+    ).toMatchObject({ isError: true, data: { code: "invalid_arguments" } });
+    const agentWrite = await f.request("/account/agent-settings/agent", "gm", "PUT", {
+      approvalMode: "auto_approval",
+    });
+    expect(agentWrite.status).toBe(200);
+    for (const gameId of [game, otherGame]) {
+      expect(await owner.call("prepare_throw", { ...rollArgs, gameId })).toMatchObject({
+        isError: false,
+        data: { approval: "manual" },
+      });
+    }
+
+    expect(await setMode(owner.secret, "auto_approval")).toMatchObject({
+      isError: false,
+      data: { approvalMode: "auto_approval" },
+    });
+    expect(await mode(sibling.secret)).toEqual(await mode(owner.secret));
+    async function expectAccountModes(agentApprovalMode: string, mcpApprovalMode: string) {
+      const response = await f.request("/account/agent-settings", "gm");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ agentApprovalMode, mcpApprovalMode });
+    }
+    await expectAccountModes("auto_approval", "auto_approval");
+    expect(
+      (
+        await f.request("/account/agent-settings/agent", "gm", "PUT", {
+          approvalMode: "manual_review",
+        })
+      ).status,
+    ).toBe(200);
+    for (const gameId of [game, otherGame]) {
+      const prepared = await sibling.call("prepare_throw", { ...rollArgs, gameId });
+      expect(prepared).toMatchObject({ isError: false, data: { approval: "automatic" } });
+      expect(
+        await sibling.call("apply_proposal", {
+          gameId,
+          proposalId: prepared.data.proposalId,
+          approval: "automatic",
+        }),
+      ).toMatchObject({ isError: false, data: { kind: "roll" } });
+    }
+    expect(await mode(player.secret)).toMatchObject({ data: { approvalMode: "manual_review" } });
+    for (const restricted of [player, outsider]) {
+      expect((await setMode(restricted.secret, "auto_approval")).isError).toBe(false);
+      expect(await restricted.call("prepare_throw", rollArgs)).toMatchObject({
+        isError: true,
+        data: { code: "game_unavailable" },
+      });
+    }
+    expect((await setMode(sibling.secret, "manual_review")).isError).toBe(false);
+    await expectAccountModes("manual_review", "manual_review");
+    const savedRolls = await f.pool.query("SELECT game_id FROM throws");
+    expect(savedRolls.rows).toHaveLength(2);
+    expect(savedRolls.rows).toEqual(
+      expect.arrayContaining([{ game_id: game }, { game_id: otherGame }]),
+    );
+    for (const gameId of [game, otherGame]) {
+      expect(await owner.call("prepare_throw", { ...rollArgs, gameId })).toMatchObject({
+        isError: false,
+        data: { approval: "manual" },
+      });
+    }
+    expect((await f.request(`/account/mcp-keys/${sibling.key.id}`, "gm", "DELETE")).status).toBe(
+      204,
+    );
+    for (const [name, args] of [
+      ["get_approval_mode", {}],
+      ["set_approval_mode", { approvalMode: "auto_approval" }],
+    ]) {
+      const denied = await mcpRpc(f, sibling.secret, "tools/call", { name, arguments: args });
+      expect(denied.status).toBe(401);
+    }
+    await expectAccountModes("manual_review", "manual_review");
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it("GMA-API-05 binds automatic MCP proposals to their own mode and commits once", async () => {
+  const f = await createApiFixture("mcp_automatic_proposals");
+  const readers: StreamReader[] = [];
+  try {
+    const owner = await actions(f);
+    const sibling = await actions(f);
+    const { id: npcId } = await seedNpc(f);
+    const events = await openGameEventStream(f, "gm", readers);
+    expect(await events()).toBe(": connected");
+    const setMode = async (approvalMode: string) => {
+      const result = await callMcpTool(f, owner.secret, "set_approval_mode", { approvalMode });
+      expect(result).toEqual({ isError: false, data: { approvalMode } });
+    };
+    const prepareRoll = (note: string) => owner.call("prepare_throw", { ...rollArgs, note });
+    const prepareManual = await prepareRoll("Needs manual review");
+    expect(prepareManual.data.approval).toBe("manual");
+    const manualId = prepareManual.data.proposalId;
+
+    await setMode("auto_approval");
+    const expectManualReview = async (proposalId: string) => {
+      expect(await owner.applyAutomatically(proposalId)).toMatchObject({
+        isError: true,
+        data: { code: "manual_review_required" },
+      });
+    };
+    await expectManualReview(manualId);
+    const preparedRoll = await prepareRoll("Automatic roll");
+    expect(preparedRoll.data.approval).toBe("automatic");
+    const rollId = preparedRoll.data.proposalId;
+    const preparedEdit = await owner.call("prepare_npc_edit", {
+      id: npcId,
+      changes: { hpDelta: -4 },
+    });
+    expect(preparedEdit.data.approval).toBe("automatic");
+    const editId = preparedEdit.data.proposalId;
+    const stale = await prepareRoll("Invalidated on disable");
+    const staleId = stale.data.proposalId;
+
+    expect(
+      (
+        await f.request("/account/agent-settings/agent", "gm", "PUT", {
+          approvalMode: "auto_approval",
+        })
+      ).status,
+    ).toBe(200);
+    expect(await sibling.applyAutomatically(rollId)).toMatchObject({
+      isError: true,
+      data: { code: "proposal_unavailable" },
+    });
+    const [roll, retry] = await Promise.all([
+      owner.applyAutomatically(rollId),
+      owner.applyAutomatically(rollId),
+    ]);
+    expect(roll).toMatchObject({ isError: false, data: { kind: "roll" } });
+    expect(retry).toEqual(roll);
+    expect(await events()).toBe('data: {"type":"throws"}');
+    const edit = await owner.applyAutomatically(editId);
+    expect(edit).toMatchObject({ isError: false, data: { kind: "edit_npc", npcId } });
+    expect(await events()).toBe('data: {"type":"npcs"}');
+
+    await setMode("manual_review");
+    expect(await owner.applyAutomatically(rollId)).toEqual(roll);
+    expect(await owner.applyAutomatically(editId)).toEqual(edit);
+    await expectManualReview(staleId);
+    await setMode("auto_approval");
+    await expectManualReview(staleId);
+    expect(
+      (
+        await f.pool.query("SELECT receipt, applied_at FROM mcp_action_proposals WHERE id=$1", [
+          staleId,
+        ])
+      ).rows,
+    ).toEqual([{ receipt: null, applied_at: null }]);
+    expect((await f.pool.query("SELECT game_id FROM throws")).rows).toEqual([
+      { game_id: f.ids.game },
+    ]);
+    expect((await f.pool.query("SELECT current_hp FROM npcs WHERE id=$1", [npcId])).rows).toEqual([
+      { current_hp: 7 },
+    ]);
+    expect(
+      (
+        await f.pool.query(
+          "SELECT receipt FROM mcp_action_proposals WHERE id=$1 OR id=$2 ORDER BY receipt->>'kind'",
+          [editId, rollId],
+        )
+      ).rows,
+    ).toEqual([{ receipt: edit.data }, { receipt: roll.data }]);
+
+    expect((await owner.apply(manualId)).isError).toBe(false);
+    expect(await events()).toBe('data: {"type":"throws"}');
+    await setActive(f, true);
+    expect(await events()).toBe('data: {"type":"roster"}');
+    await f.pool.query("UPDATE games SET gm_account_id=$2 WHERE id=$1", [f.ids.game, f.ids.player]);
+    expect(await owner.applyAutomatically(rollId)).toMatchObject({
+      isError: true,
+      data: { code: "game_unavailable" },
+    });
+    await f.pool.query("UPDATE games SET gm_account_id=$2 WHERE id=$1", [f.ids.game, f.ids.gm]);
+    expect((await f.request(`/account/mcp-keys/${owner.key.id}`, "gm", "DELETE")).status).toBe(204);
+    expect(
+      (
+        await mcpRpc(f, owner.secret, "tools/call", {
+          name: "apply_proposal",
+          arguments: { gameId: f.ids.game, proposalId: rollId, approval: "automatic" },
+        })
+      ).status,
+    ).toBe(401);
+  } finally {
+    await Promise.allSettled(readers.map((reader) => reader.cancel()));
+    await f.cleanup();
+  }
+});
+
 it("MCP-API-08 applies reviewed character and NPC changes with stable receipts and normal hints", async () => {
   const f = await createApiFixture("mcp_profile_proposals");
   const readers: StreamReader[] = [];
@@ -200,8 +384,8 @@ it("MCP-API-08 applies reviewed character and NPC changes with stable receipts a
     await setActive(f, true);
     const { call, apply } = await actions(f);
     const { id: npcId, npc } = await seedNpc(f);
-    const gm = await stream(f, "gm", readers);
-    const player = await stream(f, "player", readers);
+    const gm = await openGameEventStream(f, "gm", readers);
+    const player = await openGameEventStream(f, "player", readers);
     expect(await gm()).toBe(": connected");
     expect(await player()).toBe(": connected");
     const charId = f.ids.gmCharacter;
@@ -271,7 +455,7 @@ it("MCP-API-09 rejects forged, stale or expired proposals and rolls back a faile
     const revocable = await actions(f);
     const creature = await seedNpc(f);
     await f.pool.query("UPDATE npcs SET visibility='visible' WHERE id=$1", [creature.id]);
-    const events = await stream(f, "gm", readers);
+    const events = await openGameEventStream(f, "gm", readers);
     expect(await events()).toBe(": connected");
     const prepareRoll = async (side = owner) =>
       (await side.call("prepare_throw", rollArgs)).data.proposalId;

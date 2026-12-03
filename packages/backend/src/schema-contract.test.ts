@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { parse } from "yaml";
 import { structuralSchema, type Schema } from "../openapi/schema-parity.ts";
-import { credentialsSchema, credentialTextSchema } from "./modules/auth/schema.ts";
+import {
+  approvalSettingSchema,
+  approvalSurfaceSchema,
+  credentialsSchema,
+  credentialTextSchema,
+} from "./modules/auth/schema.ts";
 import { gameSchema } from "./modules/games/schema.ts";
 import * as character from "./modules/characters/schema.ts";
 import { activeCharacterSchema } from "./modules/players/schema.ts";
@@ -16,17 +21,18 @@ import * as roll from "./modules/throws/schema.ts";
 import { uuidSchema } from "./shared/validation/schema.ts";
 import { systems } from "./modules/rpg-systems/catalog.ts";
 
+type Parameter = { name: string; schema: Schema };
 type Operation = {
   operationId?: string;
   "x-error-codes"?: Record<string, string>;
   requestBody?: { required?: boolean; content: { "application/json": { schema: Schema } } };
-  parameters?: { name: string; schema: Schema }[];
+  parameters?: Parameter[];
 };
 const document = parse(
   readFileSync(new URL(import.meta.resolve("@rpg-engine/api-schema/openapi.yaml")), "utf8"),
 ) as {
   components: { schemas: Record<string, Schema>; parameters: Record<string, { schema: Schema }> };
-  paths: Record<string, Record<string, Operation>>;
+  paths: Record<string, Record<string, Operation | Parameter[]>>;
 };
 const resolve = (ref: string): Schema => {
   const name = ref.replace("#/components/schemas/", "");
@@ -38,7 +44,7 @@ const schema = (name: string) => resolve(`#/components/schemas/${name}`);
 it("assigns an unambiguous error namespace to every documented HTTP operation", () => {
   for (const [path, methods] of Object.entries(document.paths)) {
     for (const [method, operation] of Object.entries(methods)) {
-      if (!operation.operationId) continue;
+      if (Array.isArray(operation) || !operation.operationId) continue;
       const codes = operationErrors(method, path.replace(/\{[^}]+\}/g, "example"));
       expect(operation["x-error-codes"], operation.operationId).toEqual(codes);
       expect(codes.ERR01, operation.operationId).toBeTruthy();
@@ -51,7 +57,7 @@ it("assigns an unambiguous error namespace to every documented HTTP operation", 
 function operation(id: string): Operation {
   const result = Object.values(document.paths)
     .flatMap((path) => Object.values(path))
-    .find((value) => value.operationId === id);
+    .find((value): value is Operation => !Array.isArray(value) && value.operationId === id);
   if (!result) throw new Error(`Missing operation ${id}`);
   return result;
 }
@@ -102,7 +108,19 @@ it("compares dialects without dropping tuple constraints, unknown keywords, or d
 });
 
 describe("normalized request structural parity", () => {
-  it("covers Agent turns", () => equal(agentTurnInputSchema, request("sendGameAgentTurn")));
+  it("covers account approval preference updates", () => {
+    equal(approvalSettingSchema, request("setAgentApprovalSetting"));
+    const parameters = document.paths["/api/account/agent-settings/{surface}"]?.parameters;
+    const surface =
+      Array.isArray(parameters) && parameters.find((parameter) => parameter.name === "surface");
+    if (!surface) throw new Error("Missing approval surface parameter");
+    equal(approvalSurfaceSchema, surface.schema);
+  });
+  it("covers Agent turns and the optional idempotency key", () => {
+    equal(agentTurnInputSchema, request("sendGameAgentTurn"));
+    const parameters = operation("sendGameAgentTurn").parameters!;
+    equal(uuidSchema, parameters.find((parameter) => parameter.name === "Idempotency-Key")!.schema);
+  });
   it("covers class template, copy, and save request contracts", () => {
     equal(catalog.createTemplateSchema, request("createClassTemplate"));
     equal(catalog.updateTemplateSchema, request("updateClassTemplate"));

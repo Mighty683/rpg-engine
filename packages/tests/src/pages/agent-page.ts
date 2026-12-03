@@ -14,6 +14,18 @@ export class AgentPage {
   get transcript() {
     return this.page.getByTestId("agent-result");
   }
+  get approval() {
+    return this.page.getByTestId("chat-agent-auto-approval");
+  }
+  get approvalMode() {
+    return this.page.getByTestId("chat-agent-auto-approval-mode");
+  }
+  get automaticResults() {
+    return this.transcript.getByTestId("agent-auto-applied");
+  }
+  get messages() {
+    return this.transcript.locator("[data-message-id]");
+  }
   async open() {
     await this.launcher.click();
     await this.draft.waitFor({ state: "visible" });

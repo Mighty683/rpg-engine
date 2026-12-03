@@ -98,13 +98,14 @@ export async function seedGame(
     playerCharacters?: number;
     name?: string;
     gmName?: string;
+    gm?: SeededAccount;
     playerName?: string;
     player?: SeededAccount;
   } = {},
 ) {
   const pool = await seedPool();
   try {
-    const gm = await seedAccount();
+    const gm = options.gm ?? (await seedAccount());
     const player = options.player ?? (await seedAccount());
     const gmActor = { accountId: gm.accountId, sessionId: randomUUID() };
     const game = await createActorGame(

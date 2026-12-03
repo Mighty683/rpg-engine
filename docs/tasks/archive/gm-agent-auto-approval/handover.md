@@ -13,7 +13,7 @@
 
 ## Browser E2E tests
 
-Put the scenarios in `packages/tests/src/features`. Drive the production routes through the real frontend and backend with deterministic Agent responses. Use reusable domain steps and page objects with `data-testid` selectors. [Package guidance](../../../packages/tests/AGENTS.md) · [Testing conventions](../../spec/testing.md)
+Put the scenarios in `packages/tests/src/features`. Drive the production routes through the real frontend and backend with deterministic Agent responses. Use reusable domain steps and page objects with `data-testid` selectors. [Package guidance](../../../../packages/tests/AGENTS.md) · [Testing conventions](../../../spec/testing.md)
 
 ```gherkin
 Feature: Account-wide GM agent auto-approval
@@ -73,7 +73,7 @@ Feature: Account-wide GM agent auto-approval
 
 ## API integration tests
 
-Use the shared PostgreSQL fixture and real HTTP routes in `packages/tests/src/api`. Control Agent outputs, synchronize concurrent requests where needed, and verify persisted state and event delivery. Run through `pnpm test:integration`. [Package guidance](../../../packages/tests/AGENTS.md)
+Use the shared PostgreSQL fixture and real HTTP routes in `packages/tests/src/api`. Control Agent outputs, synchronize concurrent requests where needed, and verify persisted state and event delivery. Run through `pnpm test:integration`. [Package guidance](../../../../packages/tests/AGENTS.md)
 
 ### Preference and access
 
@@ -101,8 +101,10 @@ Use the documented flow and existing UI patterns as the comparison basis. If a p
 
 | Evidence | Status |
 | --- | --- |
-| `GMA-E2E-01` through `GMA-E2E-04` and `GMA-API-01` through `GMA-API-06` | Pending implementation and execution. Record the delivered revision, commands, results, and remaining failures. |
-| Production screen review | Pending. Record captures, comparison basis, and any discrepancies at both sizes. |
-| Migration and existing data | Pending. As migration owner, upgrade a populated database and verify both preferences default to Manual review, Agent history and roll links are preserved, and pre-existing pending MCP proposals still require manual approval. [Database preparation](tech.md#database-changes) |
-| Restricted application role | Pending. Verify the runtime role can read and update approval fields and insert automatic approval markers and proposal revisions through the real application. Verify it cannot update unrelated account columns or rewrite a proposal's stored revision. [Database grants](tech.md#database-changes) |
-| External client behavior | Pending. Record observed OpenCode behavior when chat changes MCP mode and applies an eligible proposal in the same turn. Verify the Agent mode stays unchanged and record whether the client's own permissions still prompt. |
+| `GMA-E2E-01` through `GMA-E2E-04` | Passed in real Chromium against isolated PostgreSQL. [Browser scenarios](../../../../packages/tests/src/features/gm-agent-auto-approval.feature) |
+| `GMA-API-01` through `GMA-API-06` | Passed. The PostgreSQL API suite passed 98 cases. [Account preferences](../../../../packages/tests/src/api/agent-approval-settings.integration.test.ts) · [Agent automatic actions](../../../../packages/tests/src/api/agent-auto-approval.integration.test.ts) · [MCP action tools](../../../../packages/tests/src/api/mcp-actions.integration.test.ts) |
+| Repository regression checks | Knip, `pnpm check`, backend and frontend builds, 356 unit tests, and 38 browser component tests passed. `pnpm test:integration` passed 21 backend and 98 API cases. In Chromium, 61 of 62 scenarios passed on the first run. The existing public NPC roll scenario timed out when the submit button detached. The isolated NPC rerun passed all seven scenarios. |
+| Production screen review | Passed at 390 × 844 and 1280 × 800 using the real signed-in routes and the documented UX flow. Captures in `/tmp/gma-production-review` show both mixed Settings states, loading, saving, uncertain save recovery, and both Agent modes. The header toggle stays visible while chat scrolls and fits alongside the close button at both sizes. A manual proposal and a committed result can appear together. The header uses the existing drawer actions slot. The scope caption was subsequently removed from the header. |
+| Migration and existing data | Passed on disposable PostgreSQL 17 with pgvector. Applied migration 018 to pre-existing account, history, linked roll, and pending proposal rows. Both modes defaulted to Manual review with revision zero. The turn and throw link survived, and the pending proposal had no automatic eligibility. [Database preparation](tech.md#database-changes) |
+| Restricted application role | Passed with production runtime grants. The running application read and saved both preferences, then committed automatic Agent and MCP rolls with the history marker, proposal revision, and receipt. The role was denied writes to the account username and stored proposal revision. [Database grants](tech.md#database-changes) |
+| External client behavior | MCP tool calls changed the MCP mode while Agent mode stayed unchanged, then prepared, applied, and replayed an automatic roll through the authenticated transport. Same-turn OpenCode behavior and its prompt settings remain unverified. OpenCode 2.2.7 reported no configured MCP servers in the temporary profiles used for the check. [OpenCode MCP configuration](https://opencode.ai/docs/mcp-servers/#config) |

@@ -160,14 +160,20 @@ paths:
         ERR05: agent_failed
         ERR06: agent_unavailable
         ERR07: agent_timeout
+        ERR08: agent_request_conflict
         ERR40: agent_message_length
       summary: Ask the Agent about the current game
       tags: [Agent]
       description: >-
         Requires current GM ownership and the application's write Origin check.
         The server builds context using the GM table view, including hidden NPCs, relevant GM notes, public throws and the GM’s own private throws. Completed turns are persisted and
-        return text, tool summaries, and optionally a proposal for user review.
-        The proposal is input to the existing game workflow and grants no authority.
+        return text, tool summaries, and optionally a manual proposal or a committed automatic result.
+        Supply an Idempotency-Key to enable automatic application according to the saved Agent mode and safely retry the same turn.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: Client-generated turn UUID. Reuse it for retries of the same request.
+          schema: { $ref: "#/components/schemas/Id" }
       security:
         - sessionCookie: []
           csrfToken: []
@@ -200,7 +206,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Another turn is active in this game (ERR02), or visibility narrowed during the turn (ERR03).
+          description: Another turn is active in this game (ERR02), context changed (ERR03), or the turn ID is unavailable for replay (ERR08).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -717,6 +723,68 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "503": { $ref: "#/components/responses/DatabaseUnavailable" }
         "500": { $ref: "#/components/responses/ServerError" }
+  /api/account/agent-settings:
+    get:
+      operationId: getAgentApprovalSettings
+      x-error-codes:
+        ERR01: unauthorized
+      tags: [Authentication]
+      summary: Read the account's in-game Agent and Game Table MCP approval modes
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Both confirmed approval modes for the authenticated account.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentApprovalSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
+  /api/account/agent-settings/{surface}:
+    parameters:
+      - name: surface
+        in: path
+        required: true
+        description: The in-game Agent or Game Table MCP.
+        schema:
+          type: string
+          enum: [agent, mcp]
+    put:
+      operationId: setAgentApprovalSetting
+      x-error-codes:
+        ERR01: unauthorized
+      tags: [Authentication]
+      summary: Set the selected approval mode for every game the account GMs
+      description: Requires the application Origin. Account Settings can update either surface.
+        The in-game Agent chat header updates the Agent surface through this same operation.
+        Repeating the current mode is idempotent.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentApprovalSetting" }
+            example: { approvalMode: auto_approval }
+      responses:
+        "200":
+          description: Confirmed approval mode for the selected surface.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentApprovalSetting" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/ServerError" }
+        "503": { $ref: "#/components/responses/DatabaseUnavailable" }
   /api/account/mcp-keys:
     get:
       operationId: listMcpApiKeys
@@ -2429,14 +2497,8 @@ components:
                 maxItems: 10
                 items: { $ref: "#/components/schemas/AgentToolSummary" }
               reply: { type: string, minLength: 1, maxLength: 6000 }
-              roll:
-                type: object
-                required: [characterName, equipmentName, private, outcome]
-                properties:
-                  characterName: { type: string }
-                  equipmentName: { type: [string, "null"] }
-                  private: { type: boolean }
-                  outcome: { $ref: "#/components/schemas/ThrowOutcome" }
+              roll: { $ref: "#/components/schemas/AgentRollResult" }
+              autoApplied: { type: boolean }
             additionalProperties: false
       additionalProperties: false
     AgentMessage:
@@ -2487,7 +2549,21 @@ components:
             - $ref: "#/components/schemas/RollProposal"
             - $ref: "#/components/schemas/CharacterEditProposal"
             - $ref: "#/components/schemas/NpcEditProposal"
+        autoApplied:
+          {
+            type: boolean,
+            description: The action was applied automatically and its result is committed.,
+          }
+        roll: { $ref: "#/components/schemas/AgentRollResult" }
       additionalProperties: false
+    AgentRollResult:
+      type: object
+      required: [characterName, equipmentName, private, outcome]
+      properties:
+        characterName: { type: string }
+        equipmentName: { type: [string, "null"] }
+        private: { type: boolean }
+        outcome: { $ref: "#/components/schemas/ThrowOutcome" }
     RollProposal:
       type: object
       required: [kind, input]
@@ -2828,6 +2904,23 @@ components:
             fields:
               type: object
               additionalProperties: { type: string }
+    ApprovalMode:
+      type: string
+      enum: [manual_review, auto_approval]
+      description: The mode for one surface across all games the authenticated account GMs.
+    AgentApprovalSettings:
+      type: object
+      required: [agentApprovalMode, mcpApprovalMode]
+      additionalProperties: false
+      properties:
+        agentApprovalMode: { $ref: "#/components/schemas/ApprovalMode" }
+        mcpApprovalMode: { $ref: "#/components/schemas/ApprovalMode" }
+    AgentApprovalSetting:
+      type: object
+      required: [approvalMode]
+      additionalProperties: false
+      properties:
+        approvalMode: { $ref: "#/components/schemas/ApprovalMode" }
     McpApiKey:
       type: object
       required: [id, createdAt]

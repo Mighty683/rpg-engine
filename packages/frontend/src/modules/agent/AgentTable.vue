@@ -11,6 +11,8 @@ import AgentEditController from "./AgentEditController.vue";
 import AgentPanel from "./AgentPanel.vue";
 import NotesDrawerPanel from "../game-notes/NotesDrawerPanel.vue";
 import { useAgentChat } from "./useAgentChat";
+import ApprovalControl from "../auth/ApprovalControl.vue";
+import { useApprovalSettings } from "../auth/useApprovalSettings";
 
 const props = defineProps<{ gameId: string; throwsHint: number; npcsHint?: number }>();
 const {
@@ -22,13 +24,20 @@ const {
   action,
   actionTurnId,
   rolled,
-  setOpen,
+  setOpen: setChatOpen,
   older,
   submit,
 } = useAgentChat(props.gameId);
+const open = ref(false);
+const { agent: approval, save: saveApproval, refresh: refreshApproval } = useApprovalSettings(open);
 const mutation = useCreateThrowMutation(props.gameId);
 const toast = useToast();
 const submitting = ref(false);
+
+function setOpen(value: boolean) {
+  open.value = value;
+  setChatOpen(value);
+}
 
 async function makeRoll(privateRoll: boolean) {
   const proposal = action.value;
@@ -67,6 +76,15 @@ async function makeRoll(privateRoll: boolean) {
   >
     <template #edge-panel>
       <NotesDrawerPanel :game-id="gameId" />
+    </template>
+    <template #extra-edge-actions>
+      <ApprovalControl
+        compact
+        test-id="chat-agent-auto-approval"
+        :state="approval"
+        @change="saveApproval('agent', $event)"
+        @retry="refreshApproval"
+      />
     </template>
     <template #extra-edge-panel="{ party, npcActors, partyReady, partyLoading, saveReviewedNpc }">
       <AgentPanel

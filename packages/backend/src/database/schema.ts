@@ -1,5 +1,4 @@
-import type { AgentAction, AgentToolSummary } from "../modules/agent/types.ts";
-import type { McpActionReceipt } from "../modules/mcp/types.ts";
+import type { AgentAction, AgentToolSummary, GameActionReceipt } from "../modules/agent/types.ts";
 import type { ClassBenefit, ClassDefinition } from "../modules/class-catalog/types.ts";
 import type { OutcomeJson, ResolvedSetup, ThrowKind } from "../modules/throws/types.ts";
 import { and, eq, isNull, or } from "drizzle-orm";
@@ -26,6 +25,12 @@ export const accounts = pgTable("accounts", {
   username: text("username").notNull(),
   passwordHash: text("password_hash").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  agentAutoApproval: boolean("agent_auto_approval").notNull().default(false),
+  agentApprovalRevision: bigint("agent_approval_revision", { mode: "bigint" })
+    .notNull()
+    .default(0n),
+  mcpAutoApproval: boolean("mcp_auto_approval").notNull().default(false),
+  mcpApprovalRevision: bigint("mcp_approval_revision", { mode: "bigint" }).notNull().default(0n),
 });
 
 export const sessions = pgTable("sessions", {
@@ -51,7 +56,8 @@ export const mcpActionProposals = pgTable("mcp_action_proposals", {
   action: jsonb("action").$type<AgentAction>().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   appliedAt: timestamp("applied_at", { withTimezone: true }),
-  receipt: jsonb("receipt").$type<McpActionReceipt>(),
+  receipt: jsonb("receipt").$type<GameActionReceipt>(),
+  autoApprovalRevision: bigint("auto_approval_revision", { mode: "bigint" }),
 });
 
 export const signInAttempts = pgTable("sign_in_attempts", {
@@ -349,4 +355,5 @@ export const agentTurns = pgTable("agent_turns", {
   message: text("message").notNull(),
   reply: text("reply").notNull(),
   tools: jsonb("tools").$type<AgentToolSummary[]>().notNull(),
+  autoApplied: boolean("auto_applied").notNull().default(false),
 });

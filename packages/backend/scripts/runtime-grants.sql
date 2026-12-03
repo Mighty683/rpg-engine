@@ -4,6 +4,7 @@
 BEGIN;
 GRANT USAGE ON SCHEMA :"app_schema" TO :"app_role";
 GRANT SELECT, INSERT ON :"app_schema".accounts TO :"app_role";
+GRANT UPDATE (agent_auto_approval, agent_approval_revision, mcp_auto_approval, mcp_approval_revision) ON :"app_schema".accounts TO :"app_role";
 GRANT SELECT, INSERT, DELETE ON :"app_schema".sessions TO :"app_role";
 GRANT SELECT, INSERT, UPDATE (revoked_at) ON :"app_schema".mcp_api_keys TO :"app_role";
 GRANT SELECT, INSERT, DELETE, UPDATE (applied_at, receipt) ON :"app_schema".mcp_action_proposals TO :"app_role";

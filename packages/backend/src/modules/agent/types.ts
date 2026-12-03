@@ -1,7 +1,8 @@
 import type { ApiSchema } from "@rpg-engine/api-schema";
+import type { DatabaseTransaction, MutationTransaction } from "../../database/types.ts";
 import type { ObjectInputSchema } from "../../shared/validation/types.ts";
 import type { Actor } from "../auth/types.ts";
-import type { GameActor } from "../games/types.ts";
+import type { GameAccess, GameActor } from "../games/types.ts";
 import type { CharacterChanges, CharactersService, PartyCharacter } from "../characters/types.ts";
 import type { NpcProfileChanges, NpcRecord, NpcsService } from "../npcs/types.ts";
 import type { CreateThrowInput, ThrowRecord, ThrowsService } from "../throws/types.ts";
@@ -23,18 +24,52 @@ export type AgentAction =
       expectedRevision: number;
       changes: NpcProfileChanges;
     };
+export type GameActionReceipt =
+  | { kind: "roll"; throw: ThrowRecord }
+  | { kind: "edit_character"; characterId: string; revision: number }
+  | { kind: "edit_npc"; npcId: string; revision: number };
+export type GameActionApplier = (
+  scope: MutationTransaction,
+  access: GameAccess,
+  actor: GameActor,
+  gameId: string,
+  action: AgentAction,
+) => Promise<GameActionReceipt>;
+export interface GameActionWriters {
+  roll(
+    scope: MutationTransaction,
+    access: GameAccess,
+    actor: GameActor,
+    gameId: string,
+    input: CreateThrowInput,
+  ): Promise<ThrowRecord>;
+  editCharacter(
+    scope: MutationTransaction,
+    access: GameAccess,
+    gameId: string,
+    action: Extract<AgentAction, { kind: "edit_character" }>,
+  ): Promise<number>;
+  editNpc(
+    scope: MutationTransaction,
+    gameId: string,
+    action: Extract<AgentAction, { kind: "edit_npc" }>,
+  ): Promise<number>;
+}
 export type AgentTurnInput = ApiSchema["AgentTurnInput"];
-type AgentTurn = {
+type AgentRollResult = Pick<ThrowRecord, "characterName" | "equipmentName" | "private" | "outcome">;
+export type AgentTurn = {
   id: string;
   reply: string;
   tools: AgentToolSummary[];
   action?: AgentAction;
+  autoApplied?: true;
+  roll?: AgentRollResult;
 };
 type AgentHistoryTurn = Omit<AgentTurn, "action"> & {
   message: string;
   author: string;
-  roll?: Pick<ThrowRecord, "characterName" | "equipmentName" | "private" | "outcome">;
 };
+type AgentTurnRecord = Omit<AgentHistoryTurn, "author" | "roll">;
 type AgentHistoryPage = { turns: AgentHistoryTurn[]; nextBefore: string | null };
 type AgentPageQuery = { before: string | null; limit: number };
 export type AgentContext = { actor: Actor; gameId: string };
@@ -43,13 +78,12 @@ export type AgentCallScope = { actor: GameActor; gameId: string } & {
   reauthorize(): Promise<void>;
   signal: AbortSignal;
 };
-export type AgentRunContext = AgentCallScope & AgentContext;
+export type AgentRunContext = AgentCallScope & AgentContext & { idempotencyKey?: string };
 export interface AgentHistory {
   page(context: AgentContext, query: AgentPageQuery): Promise<AgentHistoryPage>;
-  append(
-    context: AgentContext & { signal?: AbortSignal },
-    turn: Omit<AgentHistoryTurn, "author">,
-  ): Promise<void>;
+  replay(context: AgentRunContext, id: string, message: string): Promise<AgentTurn | undefined>;
+  append(context: AgentRunContext, turn: AgentTurnRecord): Promise<void>;
+  insert(tx: DatabaseTransaction, context: AgentRunContext, turn: AgentTurnRecord): Promise<void>;
 }
 export interface AgentRuntime {
   available: boolean;

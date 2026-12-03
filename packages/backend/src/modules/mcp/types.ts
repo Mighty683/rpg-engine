@@ -1,9 +1,7 @@
 import type { McpKeyIdentity } from "../account-keys/types.ts";
 import type { ObjectInputSchema } from "../../shared/validation/types.ts";
-import type { MutationTransaction } from "../../database/types.ts";
-import type { AgentAction } from "../agent/types.ts";
-import type { GameAccess, GameActor } from "../games/types.ts";
-import type { CreateThrowInput, ThrowRecord } from "../throws/types.ts";
+import type { AgentAction, GameActionReceipt } from "../agent/types.ts";
+import type { ApprovalMode } from "../auth/types.ts";
 
 export interface McpCallContext {
   identity: McpKeyIdentity;
@@ -30,6 +28,7 @@ export type McpToolErrorCode =
   | "target_unavailable"
   | "credential_unavailable"
   | "proposal_unavailable"
+  | "manual_review_required"
   | "stale_revision"
   | "request_cancelled"
   | "tool_failed";
@@ -45,46 +44,19 @@ export interface McpRateStore {
   increment(key: string): Promise<{ totalHits: number; resetTime: Date | undefined }>;
 }
 
-export type McpActionReceipt =
-  | { kind: "roll"; throw: ThrowRecord }
-  | { kind: "edit_character"; characterId: string; revision: number }
-  | { kind: "edit_npc"; npcId: string; revision: number };
-
-export type McpActionApplier = (
-  scope: MutationTransaction,
-  access: GameAccess,
-  actor: GameActor,
-  gameId: string,
-  action: AgentAction,
-) => Promise<McpActionReceipt>;
-
-export interface McpActionWriters {
-  roll(
-    scope: MutationTransaction,
-    access: GameAccess,
-    actor: GameActor,
-    gameId: string,
-    input: CreateThrowInput,
-  ): Promise<ThrowRecord>;
-  editCharacter(
-    scope: MutationTransaction,
-    access: GameAccess,
-    gameId: string,
-    action: Extract<AgentAction, { kind: "edit_character" }>,
-  ): Promise<number>;
-  editNpc(
-    scope: MutationTransaction,
-    gameId: string,
-    action: Extract<AgentAction, { kind: "edit_npc" }>,
-  ): Promise<number>;
-}
-
 export interface McpProposalService {
+  getApprovalMode(request: McpCallContext): Promise<ApprovalMode>;
+  setApprovalMode(request: McpCallContext, mode: ApprovalMode): Promise<ApprovalMode>;
   prepare(
     request: McpCallContext,
     gameId: string,
     action: AgentAction,
-  ): Promise<{ proposalId: string; expiresAt: string }>;
-  apply(request: McpCallContext, gameId: string, proposalId: string): Promise<McpActionReceipt>;
+  ): Promise<{ proposalId: string; expiresAt: string; approval: "manual" | "automatic" }>;
+  apply(
+    request: McpCallContext,
+    gameId: string,
+    proposalId: string,
+    automatic: boolean,
+  ): Promise<GameActionReceipt>;
   expire(): Promise<void>;
 }
