@@ -5,59 +5,97 @@ description: Research affected modules and document technical decisions for a ta
 
 # Task Tech
 
-Read the task UX when available, plus relevant implementation, tests, and architecture guidance. Follow the real entry points and carry forward agreed behavior. Keep sequencing in the implementation plan.
+Read the task UX when available, plus relevant implementation, tests, and architecture guidance. Follow the real entry points and carry forward agreed behavior. Keep implementation sequencing in the plan.
 
-Write `docs/tasks/<task>/tech.md` and link it from the task summary. Keep it focused on the decisions needed to build the feature.
+Write `docs/tasks/<task>/tech.md` and link it from the task summary. Cover the decisions needed to build the feature.
 
-- **Production boundary** names the affected modules, entry points, and reusable prototype components. For UI work, connect each changed screen to production data, permissions, and persistence. Adapt prototype data types where needed to align with the production contract.
-- **Data and flows** show meaningful relationships or mutations in fenced Mermaid blocks. Use an ER diagram for changed persistent entities, a flowchart for ownership and data paths, and a sequence diagram where ordering across components matters. Put invariants, compatibility, and failure cases next to the flow they affect.
-- **Database changes** define the schema, constraints, indexes, migrations, and runtime-role grants needed for changed persistence. Explain how existing data is preserved or backfilled and specify necessary seed updates. Document reproducible local migration and seed commands, clearly identifying destructive resets and the appropriate migration and application roles. Keep database preparation decisions here; the handover records verification against this design after implementation.
-- **API contract** links a machine-readable OpenAPI 3.1 `openapi.yaml` beside `tech.md` for HTTP changes. Cover changed operations, schemas, authorization, and errors. Reuse canonical components and validate the task contract with the repository's existing tooling. For unchanged HTTP contracts, state that no schema update is needed.
+## Architecture
 
-Identify material choices still needing review. Use the [class management technical design](../../../docs/tasks/class-management/tech.md) as a worked example.
+Use one Mermaid `flowchart` with nested `subgraph` boxes. Include just enough to show who owns the change.
 
-## Examples
+| Level | What to show |
+| --- | --- |
+| C1 · Systems | We skip this level as our application is not complex system 
+| C2 · Containers | Frontend and backend boxes, plus the user and any external system involved. |
+| C3 · Modules | The screen or feature inside the frontend and the owning module inside the backend. |
+| C4 · Code | The frontend component and HTTP method and route for each relevant endpoint. |
 
-### Data model
-
-```mermaid
-erDiagram
-    CHARACTER ||--o{ CHARACTER_CLASS_LEVEL : assigns
-    GAME_CLASS ||--o{ CHARACTER_CLASS_LEVEL : defines
-```
-
-### Write flow
+In a document editor, one dialog lets an author request a translation and decide whether to save it.
 
 ```mermaid
 flowchart LR
-    Edit["Change class allocation"] --> Check["Check access and revision"]
-    Check --> Apply["Calculate EXP from the allocation delta"]
-    Apply --> Commit["Save allocation, EXP, and revision together"]
+    author["Author"]
+    subgraph web["Frontend"]
+        subgraph editor["Document editor"]
+            dialog["TranslationDialog"]
+        end
+    end
+    subgraph api["Backend"]
+        subgraph translation["Translation module"]
+            suggest["POST /translation-suggestions"]
+        end
+        subgraph documents["Documents module"]
+            save["PATCH /documents/{id}"]
+        end
+    end
+    author -->|Reviews translation| dialog
+    dialog -->|Requests suggestion| suggest
+    suggest -->|Translates text| provider["AI provider"]
+    dialog -->|Applies edit| save
 ```
 
-### OpenAPI request example
+## User action sequences
 
-For the character PATCH, place the example next to the request schema.
+Use a separate `sequenceDiagram` when call order matters. Show the user action, the calls that explain it, and the visible outcome. Include a branch only when it changes the decision being documented.
 
-```yaml
-requestBody:
-  required: true
-  content:
-    application/json:
-      schema:
-        type: object
-        required: [expectedRevision, changes]
-        properties:
-          expectedRevision: { type: integer, minimum: 0 }
-          changes: { $ref: "#/components/schemas/CharacterChanges" }
-      examples:
-        assignFirstClassLevel:
-          summary: Assign one class level to a new character
-          value:
-            expectedRevision: 1
-            changes:
-              progression:
-                classLevels:
-                  - gameClassId: "3101c2bc-0316-47f8-b77a-a614170d7646"
-                    level: 1
+### Request a translation
+
+```mermaid
+sequenceDiagram
+    actor Author
+    participant UI as TranslationDialog
+    participant API as Translation module
+    participant AI as AI provider
+    Author->>UI: Translate selection
+    UI->>API: Request suggestion
+    API->>AI: Translate text
+    AI-->>API: Translation
+    API-->>UI: Suggestion
+    UI-->>Author: Show preview
 ```
+
+### Apply or discard
+
+```mermaid
+sequenceDiagram
+    actor Author
+    participant UI as TranslationDialog
+    participant Docs as Documents module
+    alt Apply
+        Author->>UI: Apply
+        UI->>Docs: Save approved edit
+        Docs-->>UI: Saved
+        UI-->>Author: Show updated text
+    else Discard
+        Author->>UI: Discard
+        UI-->>Author: Close preview
+    end
+```
+
+## Data model
+
+```mermaid
+erDiagram
+    characters ||..o{ character_class_levels : has
+    game_classes ||..o{ character_class_levels : defines
+```
+
+- **Model the affected domain.** Use a scoped Mermaid `erDiagram` with actual table names, cardinality, and optionality. Include changed tables and their immediate dependencies. Show keys when they explain a relationship. Mark proposed designs and identify the relevant migrations and application code in the task document.
+- **Document enforcement.** State each affected invariant beside the diagram and identify the migration and named constraint, service check, or transaction that enforces it. Cover relevant ownership scope, composite keys, conditional uniqueness, deletion behavior, and index purpose. SQL migrations are authoritative for PostgreSQL constraints and indexes. Keep the Drizzle declarations and runtime grants aligned with the resulting schema.
+  In migration `005_game_ownership.sql`, `characters_game_controller_fk` uses `(game_id, player_id)` to keep a character's controlling membership in the same game. `players_active_character_fk` includes the membership ID so a player can select only a character they control.
+- **Document rollout.** Describe migration order, existing-row preconditions or backfills, deployment compatibility, and recovery after a failed deployment. Include runtime-role grants and seed changes when applicable. Provide reproducible local migration and seed commands, the roles that run them, and the effect of any destructive reset. Record fresh-install and representative upgrade evidence in `handover.md` for the paths affected by the change.
+- Document needed migrations using <here>
+
+## OpenAPI
+
+For unchanged HTTP contracts, state that no schema update is needed. Link a machine-readable OpenAPI 3.1 `openapi.yaml` beside `tech.md` for HTTP changes. Cover changed operations, schemas, authorization, and errors. Reuse canonical components and validate the task contract with the repository's existing tooling.

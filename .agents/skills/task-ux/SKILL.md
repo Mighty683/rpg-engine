@@ -5,17 +5,75 @@ description: Research and document a task’s user flow, screen design, and prot
 
 # Task UX
 
-Follow the [UX guidelines](../../../docs/spec/ux.md). Base the flow on the task, product context, relevant research, and current implementation. Label simulated research and untested assumptions. Include unresolved questions only when they affect the flow.
+Write the task’s UX decisions in `docs/tasks/<task>/ux.md`. Use the task, current screens, and research as evidence. Label observations, simulated findings, and assumptions. Record open questions that affect the design.
 
-Record UX, UI, and prototype decisions together in `docs/tasks/<task>/ux.md`. Include the affected screens, interactions, component references, and relevant verification when the task has a prototype.
+## Roles and screens
 
-## Document structure
+- Define unfamiliar terms. Use the same names for screens and actions in the flow, prototype, and handover.
+- List actions in a `Role | Action | Screen or control | Scope` table. Start each action with a verb. Mark deferred work.
+- Describe what each role can see or change. Name the prototype component for the interaction and record what you checked.
 
-Use these sections in each task's `ux.md`. Keep diagrams in fenced `mermaid` blocks in the same Markdown file.
+## User flow
 
-- **Domain language** defines terms that matter to the task and uses them consistently in the action list and diagrams.
-- **Actions by role** uses a Markdown table with columns `Role | Action | Screen or control | Scope`. Write actions as verb phrases. Include the task's affected roles and mark deferred workflows explicitly.
-- **Screen map** uses a Mermaid flowchart. Use screens and dialogs as nodes, and label transitions with the action or control that takes the user there. Include return paths when they clarify where the user lands.
-- **Data flows** uses Mermaid diagrams for the task's main operations. Show what each action reads, the rules that govern it, what it writes or derives, and which views show the result. Use a flowchart for data dependencies and a sequence diagram when order matters. Include confirmation, validation, or recovery branches when they change the outcome.
+Start with the role, goal, and entry screen. Draw a Mermaid `flowchart` for the changed task.
 
-Use the [class-management UX document](../../../docs/tasks/class-management/ux.md) as the worked example.
+- Give each screen a titled `subgraph`. Nest drawers, panels, and dialogs inside their host.
+- Put actions and outcomes where the user sees them. Use arrows to show the next step or return path. Label branches with the choice or result.
+- Show what gets saved, how errors appear, and how the user recovers when those details affect the flow. Put API and database details, transaction order, and event delivery in `tech.md`.
+
+## State diagram
+
+Use `stateDiagram-v2` when a state changes what a user can see or do. Name each state, describe its visible effect, and label each transition with the action or event that causes it. Include the role or condition when it matters.
+
+Keep diagrams in fenced Mermaid blocks in `ux.md`. Use labels that make sense in plain text and check the rendered diagrams in the intended viewer.
+
+## Examples
+
+These examples use a fictional library. Choose roles, screens, and states from the task you are documenting.
+
+### User flow
+
+A reader finds a book, places a hold, and checks its status.
+
+| Role | Action | Screen or control | Scope |
+| --- | --- | --- | --- |
+| Reader | Place a hold | Book details → Choose pickup branch | Selected book |
+| Reader | Check hold status | My holds | Reader’s own holds |
+
+```mermaid
+flowchart TD
+    subgraph catalog["Catalog"]
+        selectBook["Select a book"]
+    end
+
+    subgraph details["Book details"]
+        placeHold["Place a hold"]
+        saved["Hold confirmation"]
+        viewHolds["Open My holds"]
+        subgraph pickup["Choose pickup branch dialog"]
+            selectBranch["Select a branch"]
+            confirm["Confirm pickup branch"]
+            cancel["Cancel"]
+        end
+    end
+
+    subgraph holds["My holds"]
+        status["Read hold status"]
+    end
+
+    selectBook --> placeHold --> selectBranch
+    selectBranch --> confirm -->|Saved| saved
+    selectBranch --> cancel --> placeHold
+    saved --> viewHolds --> status
+```
+
+### State diagram
+
+In My holds, a waiting reader can cancel the request. When the book is ready, the reader sees the pickup branch. Cancelled and collected holds appear in the reader’s history.
+
+```mermaid
+stateDiagram-v2
+    Waiting --> Ready: Librarian sets the book aside
+    Waiting --> Cancelled: Reader cancels the hold
+    Ready --> Collected: Reader picks up the book
+```

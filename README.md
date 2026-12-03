@@ -5,7 +5,7 @@ Web application for playing tabletop RPGs online — Fabula Ultima system. GM pr
 - Live game table: chat, dice throws, private GM rolls
 - Characters, class catalog, levels, skills per the [Fabula Ultima spec](docs/spec/fabula-ultima/README.md)
 - NPC/enemy roster with hidden, visible, known information
-- AI GM table assistant, backed by Mistral
+- AI GM table assistant, backed by AI
 - OpenAPI 3.1 + Swagger UI; PostgreSQL + pgvector
 
 ## Application architecture
@@ -27,7 +27,7 @@ flowchart TB
     end
 
     DB[("PostgreSQL 17 + pgvector<br/>Drizzle migrations")]
-    Mistral["Mistral AI API<br/>chat and embeddings"]
+    Provider["OpenAI or Mistral<br/>chat and embeddings"]
 
     Browser --> Views
     Controllers -->|"REST /api"| Contracts
@@ -35,7 +35,7 @@ flowchart TB
     Modules --> DB
     Modules --> SSE
     SSE -->|"server-sent events"| Controllers
-    Modules -->|"GM table agent: chat, retrieval"| Mistral
+    Modules -->|"GM table agent: chat, retrieval"| Provider
 ```
 
 - API contract: edit [`packages/api-schema/openapi.yaml`](packages/api-schema/openapi.yaml), run `pnpm api:generate`, and commit the generated declarations. Backend and frontend import wire types from `@rpg-engine/api-schema`; `pnpm check` detects stale declarations.
