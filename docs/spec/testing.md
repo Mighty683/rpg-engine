@@ -8,3 +8,4 @@
 - Browser component tests belong to the frontend package and use regular Vitest tests with mocked API responses to exercise components or features without the application stack.
 - Full end-to-end browser tests belong to `packages/tests`; follow its [package guidance](../../packages/tests/AGENTS.md).
 - Use `data-testid` selectors in browser tests; do not use `getByRole` etc selectors
+- Never use `waitForTimeout` or fixed sleeps to synchronize tests. Wait for an observable condition such as UI state, a response, or a persisted change. Use a controlled clock when testing timers or debouncing.

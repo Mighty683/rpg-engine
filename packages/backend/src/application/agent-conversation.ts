@@ -17,7 +17,7 @@ const instructions = [
   "read_npc: Read an NPC's profile. Request GM notes only when needed.",
   "read_throws: Read recent visible rolls or look up the source ID for an explicit reroll.",
   "prepare_throw: Prepare a dice roll, check, attack, or explicit reroll. Use the GM for unattributed rolls. Omit the weapon for a character attack with no named weapon. Use Unarmed for an explicit unarmed strike. For an agility check use DEX + DEX unless the GM specifies another pair.",
-  "prepare_character_edit: Propose a character sheet change. For relative HP changes, read current HP and submit the new value.",
+  "prepare_character_edit: Propose a character sheet change. For relative HP changes, read stats and use resources.hp as the current value. To restore full health, read stats and submit maxima.hp as the new resources.hp value.",
   "prepare_npc_edit: Propose an NPC profile change. Use hpDelta for relative HP changes, such as -5 to reduce HP by 5.",
   "Apply known damage or healing with the relevant edit tool. Interpret a bare number as the answer to a pending question when the context supports it.",
 ].join(" ");

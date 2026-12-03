@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { AgentToolContext } from "../modules/agent/types.ts";
+import { defaultSheet, preview } from "../modules/fabula/rules.ts";
 import { compileObjectSchema } from "../shared/validation/parse.ts";
 import { createAgentReads } from "./agent-reads.ts";
 import type { GameNotesRetrieval } from "../modules/game-notes/types.ts";
@@ -27,7 +28,7 @@ function reads() {
   } satisfies GameNotesRetrieval;
 }
 
-function toolsWith(notes: ReturnType<typeof reads>) {
+function toolsWith(notes: ReturnType<typeof reads>, overrides: object = {}) {
   const context = {
     actor,
     gameId,
@@ -40,12 +41,31 @@ function toolsWith(notes: ReturnType<typeof reads>) {
     notes,
     table: { party: [], npcs: [] },
     visibleThrows: vi.fn(async () => []),
+    ...overrides,
   } as unknown as AgentToolContext;
   const tools = createAgentReads(context);
   return { tools, find: (name: string) => tools.find((tool) => tool.name === name)! };
 }
 
 describe("agent read tools", () => {
+  it("returns effective resource maxima separately from current character resources", async () => {
+    const sheet = defaultSheet("Nera Vale");
+    sheet.resources.hp = 45;
+    sheet.overrides.maxHp = 40;
+    const getWorkspaceCharacter = vi.fn(async () => ({ sheet, derived: preview(sheet) }));
+    const { find } = toolsWith(reads(), {
+      characters: { getWorkspaceCharacter },
+      table: { party: [{ id: entryId, name: sheet.name }], npcs: [] },
+    });
+    const result = await find("read_character").execute({ id: sheet.name, sections: ["stats"] });
+
+    expect(getWorkspaceCharacter).toHaveBeenCalledWith(actor, gameId, entryId);
+    expect(result.data).toMatchObject({
+      resources: { hp: 45 },
+      maxima: { hp: 40, mp: 45, ip: 6 },
+    });
+  });
+
   it("registers both note tools with strict object schemas", () => {
     const { find } = toolsWith(reads());
     const search = find("search_notes");

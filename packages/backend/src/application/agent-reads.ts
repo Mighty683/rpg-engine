@@ -17,7 +17,7 @@ export const agentReadTools: readonly ContextualAgentTool[] = [
   {
     name: "read_character",
     description:
-      "Read an active character. Supply their exact table name or id in the id field. Use sections to request only skills, equipment or sheet statistics needed to answer.",
+      "Read an active character by exact table name or id. Request stats for current resource values (resources) and effective maximum HP, MP, and IP (maxima). Request skills or equipment as needed.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -46,6 +46,7 @@ export const agentReadTools: readonly ContextualAgentTool[] = [
           currentDice: person.currentDice,
           baseDice: record.sheet.baseDice,
           resources: record.sheet.resources,
+          maxima: record.derived.maxima,
           defense: person.defense,
           magicDefense: person.magicDefense,
         });

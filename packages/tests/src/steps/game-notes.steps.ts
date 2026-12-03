@@ -532,9 +532,17 @@ Then("the result list resets to the first page", async function (this: BrowserWo
 });
 
 When("the GM scrolls the results to the bottom", async function (this: BrowserWorld) {
-  await this.page.evaluate(() => {
-    window.scrollTo(0, document.body.scrollHeight);
-  });
+  const state = world.call(this);
+  const path = `/api/games/${state.seed!.gameId}/notes`;
+  const [response] = await Promise.all([
+    this.page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === path && url.searchParams.has("cursor");
+    }),
+    state.notes.scrollResultsToBottom(),
+  ]);
+  expect(response.ok()).toBe(true);
+  expect(await response.json()).toMatchObject({ nextCursor: null });
 });
 
 Then(
@@ -545,11 +553,6 @@ Then(
     await expect.poll(() => cards.count()).toBe(25);
     const titles = await cards.locator(".note-open").allTextContents();
     expect(titles).toEqual(state.seededEntryIds.map((_, index) => marshTitle(index + 1)));
-    await this.page.evaluate(() => {
-      window.scrollTo(0, document.body.scrollHeight);
-    });
-    await this.page.waitForTimeout(500);
-    expect(await cards.count()).toBe(25);
   },
 );
 
@@ -579,6 +582,9 @@ Then(
 
 When("the GM edits the body without leaving the field", async function (this: BrowserWorld) {
   const state = world.call(this);
+  const time = Date.now();
+  await this.page.clock.install({ time });
+  await this.page.clock.pauseAt(time + 1_000);
   await state.notes.focusBody();
   await this.page.keyboard.press("Control+End");
   await this.page.keyboard.type(" Bring rope.");
@@ -593,16 +599,23 @@ Then(
       (element) => document.activeElement === element || element.contains(document.activeElement),
     );
     expect(focused).toBe(true);
-    await this.page.waitForTimeout(1_200);
-    const early = await readNote(state.seed!.gameId, state.openedEntryId);
-    expect(early.text).not.toContain("Bring rope");
-    await expect
-      .poll(
-        async () =>
-          (await readNote(state.seed!.gameId, state.openedEntryId)).text.includes(" Bring rope."),
-        { timeout: 4_000 },
-      )
-      .toBe(true);
+    const gameId = state.seed!.gameId;
+    try {
+      await this.page.clock.runFor(1_999);
+      expect((await readNote(gameId, state.openedEntryId)).text).not.toContain("Bring rope");
+      const path = `/api/games/${gameId}/notes/${state.openedEntryId}`;
+      const [response] = await Promise.all([
+        this.page.waitForResponse(
+          (response) =>
+            response.request().method() === "PATCH" && new URL(response.url()).pathname === path,
+        ),
+        this.page.clock.runFor(1),
+      ]);
+      expect(response.ok()).toBe(true);
+      expect((await readNote(gameId, state.openedEntryId)).text).toContain(" Bring rope.");
+    } finally {
+      await this.page.clock.resume();
+    }
   },
 );
 
@@ -805,7 +818,6 @@ Then(
     const back = state.notes.unavailableBack;
     await expect.poll(() => back.getAttribute("href")).toBe(`/games/${state.seed!.gameId}`);
     await expect.poll(() => back.textContent()).toBe("The Lantern Road");
-    await this.page.waitForTimeout(400);
     expect(state.notesRequests).toEqual([]);
   },
 );

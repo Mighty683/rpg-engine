@@ -78,6 +78,10 @@ export class GameNotesPage {
     return this.page.getByTestId("notes-list");
   }
 
+  scrollResultsToBottom() {
+    return this.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  }
+
   get backToResults() {
     return this.page.getByTestId("breadcrumb-game-notes");
   }

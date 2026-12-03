@@ -52,6 +52,8 @@ export default async function setup(project: TestProject) {
       server: {
         host: "127.0.0.1",
         port: 0,
+        // A hot update can remount the table and discard an in-progress browser interaction.
+        hmr: false,
         proxy: {
           "/api": { target: `http://127.0.0.1:${backendAddress.port}`, changeOrigin: false },
         },
