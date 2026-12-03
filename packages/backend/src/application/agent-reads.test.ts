@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { AgentToolContext } from "../modules/agent/types.ts";
+import type { CharacterRecord } from "../modules/characters/types.ts";
 import { defaultSheet, preview } from "../modules/fabula/rules.ts";
 import { compileObjectSchema } from "../shared/validation/parse.ts";
 import { createAgentReads } from "./agent-reads.ts";
@@ -48,21 +49,80 @@ function toolsWith(notes: ReturnType<typeof reads>, overrides: object = {}) {
 }
 
 describe("agent read tools", () => {
-  it("returns effective resource maxima separately from current character resources", async () => {
+  it("reads calculated character stats and progression and exposes the complete saved sheet", async () => {
     const sheet = defaultSheet("Nera Vale");
     sheet.resources.hp = 45;
     sheet.overrides.maxHp = 40;
-    const getWorkspaceCharacter = vi.fn(async () => ({ sheet, derived: preview(sheet) }));
+    sheet.overrides.initiative = 0;
+    sheet.equipment = [
+      {
+        id: entryId,
+        kind: "armor",
+        name: "Roadwarden coat",
+        notes: "",
+        priceZenit: 1,
+        equipped: true,
+        fixedDefense: null,
+        defenseBonus: 0,
+        magicDefenseBonus: 0,
+        initiativeModifier: 3,
+      },
+    ];
+    const derived = preview(sheet, [{ stat: "defense", value: 2 }]);
+    const record = {
+      id: entryId,
+      playerId: null,
+      name: sheet.name,
+      level: sheet.level,
+      createdAt: "2026-11-20T10:00:00.000Z",
+      updatedAt: "2026-11-20T10:00:00.000Z",
+      revision: 1,
+      systemId: "fabula-ultima",
+      sheet,
+      derived,
+      canEdit: true,
+      progression: {
+        experience: { current: 10, total: 60 },
+        classLevels: [{ gameClassId: gameId, level: 5 }],
+        skillRanks: [{ skillId: entryId, rank: 1 }],
+      },
+    } satisfies CharacterRecord;
+    const classSummary = [{ name: "Lantern Guard", level: 5 }];
+    const learnedSkills = [{ name: "Watchful", description: "Stay alert.", rank: 1, benefits: [] }];
+    const getWorkspaceCharacter = vi.fn(async () => record);
+    const readLearnedSkills = vi.fn(async () => learnedSkills);
     const { find } = toolsWith(reads(), {
-      characters: { getWorkspaceCharacter },
-      table: { party: [{ id: entryId, name: sheet.name }], npcs: [] },
+      characters: { getWorkspaceCharacter, learnedSkills: readLearnedSkills },
+      table: { party: [{ id: entryId, name: sheet.name, classSummary }], npcs: [] },
     });
-    const result = await find("read_character").execute({ id: sheet.name, sections: ["stats"] });
+    const tool = find("read_character");
+    const stats = await tool.execute({ id: sheet.name, sections: ["stats"] });
 
     expect(getWorkspaceCharacter).toHaveBeenCalledWith(actor, gameId, entryId);
-    expect(result.data).toMatchObject({
+    expect(readLearnedSkills).not.toHaveBeenCalled();
+    expect(stats.data).toMatchObject({
       resources: { hp: 45 },
       maxima: { hp: 40, mp: 45, ip: 6 },
+      defense: 10,
+      magicDefense: 10,
+      initiative: 0,
+      defenseBreakdown: { initiative: { calculated: 3 } },
+      overrides: sheet.overrides,
+      classSummary,
+      progression: record.progression,
+    });
+
+    const fullInput = { id: entryId, sections: ["full"] };
+    expect(compileObjectSchema(tool.parameters)(fullInput)).toBe(true);
+    const full = await tool.execute(fullInput);
+    expect(readLearnedSkills).toHaveBeenCalledWith(actor, gameId, entryId);
+    expect(full.data).toMatchObject({
+      ...record,
+      defense: 10,
+      magicDefense: 10,
+      initiative: 0,
+      classSummary,
+      learnedSkills,
     });
   });
 

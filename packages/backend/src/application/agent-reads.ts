@@ -12,12 +12,14 @@ function target<T extends { id: string; name: string }>(rows: T[], query: unknow
   return named.length === 1 ? named[0] : undefined;
 }
 const missing = { data: { found: false }, label: "Looked up a table record" };
+const modifierRule =
+  "Managed passive modifiers are included in currentDice and derived statistics. Check conditional text separately.";
 
 export const agentReadTools: readonly ContextualAgentTool[] = [
   {
     name: "read_character",
     description:
-      "Read an active character by exact table name or id. Request stats for current resource values (resources) and effective maximum HP, MP, and IP (maxima). Request skills or equipment as needed.",
+      "Read an active character by exact table name or id. Request stats for resources, maxima, effective defenses and initiative, class levels, and experience. Request skills or equipment for focused reads. Use sections: ['full'] for the saved sheet, derived stats and their breakdown, progression, and learned skills in one result.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -27,9 +29,9 @@ export const agentReadTools: readonly ContextualAgentTool[] = [
         sections: {
           type: "array",
           minItems: 1,
-          maxItems: 3,
+          maxItems: 4,
           uniqueItems: true,
-          items: { enum: ["skills", "equipment", "stats"] },
+          items: { enum: ["skills", "equipment", "stats", "full"] },
         },
       },
     },
@@ -38,29 +40,46 @@ export const agentReadTools: readonly ContextualAgentTool[] = [
       if (!person) return missing;
       const sections = args.sections as string[];
       const result: Record<string, unknown> = { name: person.name, id: person.id };
+      const label = "Read " + person.name + "’s sheet";
       const record = await ctx.characters.getWorkspaceCharacter(ctx.actor, ctx.gameId, person.id);
+      const { sheet, derived, progression } = record;
+      const { classSummary } = person;
+      const effectiveDefenses = {
+        defense: sheet.overrides.defense ?? derived.defenses.defense.calculated,
+        magicDefense: sheet.overrides.magicDefense ?? derived.defenses.magicDefense.calculated,
+        initiative: sheet.overrides.initiative ?? derived.defenses.initiative.calculated,
+      };
+      if (sections.includes("full")) {
+        const learnedSkills = await ctx.characters.learnedSkills(ctx.actor, ctx.gameId, person.id);
+        return {
+          data: { ...record, ...effectiveDefenses, classSummary, learnedSkills, modifierRule },
+          label,
+        };
+      }
       if (sections.includes("stats"))
         Object.assign(result, {
           level: record.level,
-          theme: record.sheet.theme,
-          currentDice: person.currentDice,
-          baseDice: record.sheet.baseDice,
-          resources: record.sheet.resources,
-          maxima: record.derived.maxima,
-          defense: person.defense,
-          magicDefense: person.magicDefense,
+          theme: sheet.theme,
+          currentDice: derived.currentDice,
+          baseDice: sheet.baseDice,
+          resources: sheet.resources,
+          maxima: derived.maxima,
+          ...effectiveDefenses,
+          defenseBreakdown: derived.defenses,
+          overrides: sheet.overrides,
+          classSummary,
+          progression,
         });
-      if (sections.includes("equipment")) result.equipment = record.sheet.equipment.slice(0, 20);
+      if (sections.includes("equipment")) result.equipment = sheet.equipment.slice(0, 20);
       if (sections.includes("skills"))
         Object.assign(result, {
-          manualSkills: record.sheet.skills.slice(0, 20),
-          modifierRule:
-            "Managed passive modifiers are included in currentDice and derived statistics. Check conditional text separately.",
+          manualSkills: sheet.skills.slice(0, 20),
+          modifierRule,
           learnedSkills: (
             await ctx.characters.learnedSkills(ctx.actor, ctx.gameId, person.id)
           ).slice(0, 20),
         });
-      return { data: result, label: "Read " + person.name + "’s sheet" };
+      return { data: result, label };
     },
   },
   {
