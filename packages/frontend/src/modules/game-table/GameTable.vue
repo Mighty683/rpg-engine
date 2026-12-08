@@ -585,6 +585,10 @@ async function removeEntry(entry: ThrowRecord) {
           :game-id="gameId"
           :party="party"
           :player-character="role === 'Player' ? playerActiveCharacter : null"
+          :hide-pinned-summary="Boolean(historyTab || rollDraft || freeDraft)"
+          :player-level="
+            playerActiveCharacter ? rosterById.get(playerActiveCharacter.id)?.level : undefined
+          "
           :is-loading="partyQuery.isLoading.value"
           :is-error="partyQuery.isError.value"
           :weapon-hint="weaponHint"

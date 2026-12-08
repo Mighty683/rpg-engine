@@ -68,6 +68,7 @@ const attributes: readonly Attribute[] = ["DEX", "INS", "MIG", "WLP"];
             @click="emit('edit')"
           />
           <ViewDetailsButton v-else-if="canView" :name="member.name" @open="emit('edit')" />
+          <slot name="header-actions" />
         </div>
         <p v-if="!$slots['class-progression']" class="text-card-label text-muted">
           {{ member.classes.join(", ") || tr("ui.noClasses") }}

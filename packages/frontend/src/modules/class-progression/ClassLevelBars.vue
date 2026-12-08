@@ -12,9 +12,13 @@ defineProps<{ entries: NonNullable<PartyCharacter["classSummary"]>; interactive?
       <span v-if="entry.level !== null" class="segments" aria-hidden="true">
         <span v-for="step in 10" :key="step" :class="{ filled: step <= entry.level }" />
       </span>
-      <span class="relative"
-        >{{ entry.name }}<template v-if="entry.level !== null"> {{ entry.level }}</template></span
-      >
+      <span class="relative">
+        {{
+          entry.level === null
+            ? entry.name
+            : tr("ui.classNameWithLevel", { name: entry.name, level: entry.level })
+        }}
+      </span>
     </span>
   </span>
 </template>

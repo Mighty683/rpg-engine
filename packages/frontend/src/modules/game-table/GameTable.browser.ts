@@ -16,9 +16,11 @@ const character = {
   id: "character-1",
   revision: 0,
   name: "Hero",
-  classes: [],
+  classes: ["Lantern Guard 5"],
+  classSummary: [{ name: "Lantern Guard", level: 5 }],
   baseDice: { DEX: 8, INS: 8, MIG: 6, WLP: 6 },
-  resources: { hp: 10, mp: 10, ip: 5, fabula: 3 },
+  currentDice: { DEX: 8, INS: 10, MIG: 6, WLP: 6 },
+  resources: { hp: 6, mp: 8, ip: 5, fabula: 3 },
   maxima: { hp: 10, mp: 10, ip: 5 },
   defense: 8,
   magicDefense: 8,
@@ -26,7 +28,22 @@ const character = {
   canRoll: true,
 };
 
-async function mountTable(post: (body: unknown) => Promise<Response>) {
+function tableFixtures(role: "GM" | "Player"): Record<string, unknown> {
+  const members = role === "Player" ? [{ accountId: role, activeCharacterId: character.id }] : [];
+  const characters =
+    role === "Player" ? [{ id: character.id, name: character.name, level: 5 }] : [];
+  return {
+    members: { members },
+    characters: { characters },
+    [character.id]: { character: { sheet: { equipment: [] } } },
+  };
+}
+
+async function mountTable(
+  post: (body: unknown) => Promise<Response>,
+  role: "GM" | "Player" = "GM",
+) {
+  const fixtures = tableFixtures(role);
   let revision = 0;
   let historyReads = 0;
   const submissions: unknown[] = [];
@@ -47,12 +64,12 @@ async function mountTable(post: (body: unknown) => Promise<Response>) {
       }
       if (url.endsWith("/party"))
         return Response.json({ characters: [{ ...character, revision }] });
-      if (url.endsWith("/characters")) return Response.json({ characters: [] });
-      if (url.endsWith("/members")) return Response.json({ members: [] });
+      const fixture = fixtures[url.slice(url.lastIndexOf("/") + 1)];
+      if (fixture) return Response.json(fixture);
       throw new Error(`Unexpected request: ${url}`);
     }),
   );
-  account.value = { id: "gm", username: "gm" };
+  account.value = { id: role, username: role };
   const root = document.createElement("div");
   document.body.append(root);
   const router = createRouter({
@@ -64,7 +81,7 @@ async function mountTable(post: (body: unknown) => Promise<Response>) {
     defineComponent({
       setup: () => () =>
         h(UApp, null, {
-          default: () => h(GameTable, { gameId: "game-1", role: "GM", throwsHint: 0 }),
+          default: () => h(GameTable, { gameId: "game-1", role, throwsHint: 0 }),
         }),
     }),
   );
@@ -79,7 +96,6 @@ async function mountTable(post: (body: unknown) => Promise<Response>) {
       }),
     });
   app.mount(root);
-  await expect.element(page.getByTestId("roll-attribute-DEX")).toBeVisible();
   return {
     submissions,
     historyReads: () => historyReads,
@@ -104,6 +120,7 @@ test("a pending roll cannot be submitted twice, and an uncertain response refres
       }),
   );
   try {
+    await expect.element(page.getByTestId("roll-attribute-DEX")).toBeVisible();
     const tabs = ["open-character-sheets", "edge-tab-npcs", "edge-tab-history"].map((id) =>
       document.querySelector<HTMLElement>(`[data-testid="${id}"]`),
     );
@@ -153,6 +170,59 @@ test("a stale character roll closes and a new roll uses the refreshed revision",
     await expect.poll(() => table.submissions.length).toBe(2);
     expect(table.submissions[0]).toMatchObject({ private: true, setup: { expectedRevision: 0 } });
     expect(table.submissions[1]).toMatchObject({ private: false, setup: { expectedRevision: 1 } });
+  } finally {
+    table.cleanup();
+  }
+});
+
+test("the player can expand their pinned card, roll a stat, and use the side panels", async () => {
+  const table = await mountTable(async () => Response.json({}), "Player");
+  const playerCard = page.getByTestId("player-character");
+  const party = page.getByTestId("party-list");
+  const summary = page.getByTestId("collapsed-player-character");
+  const expand = page.getByTestId("open-player-character");
+  const collapse = page.getByTestId("collapse-player-character");
+  const history = page.getByTestId("edge-tab-history");
+  const rolls = page.getByTestId("player-quick-rolls");
+
+  try {
+    await expect.poll(() => playerCard.query()?.textContent).toContain("Lantern Guard lv. 5");
+    await expect.element(party.getByTestId("party-card")).not.toBeInTheDocument();
+    await expect.element(summary).not.toBeInTheDocument();
+
+    await collapse.click();
+    await expect.element(playerCard).not.toBeInTheDocument();
+    await expect.element(summary).toBeVisible();
+    expect(summary.element().textContent).toContain("Hero");
+    expect(summary.element().textContent).toContain("Lv 5");
+    await expect.element(summary.getByTestId("player-summary-hp")).toHaveTextContent("6 / 10");
+    expect(summary.element().textContent).toContain("8 / 10");
+    await expect.element(expand).toHaveFocus();
+
+    await rolls.getByTestId("roll-attribute-INS").click();
+    const roll = page.getByTestId("roll-dialog");
+    await expect.element(roll.getByTestId("die-size-INS-10")).toBeChecked();
+    await expect.element(playerCard).not.toBeInTheDocument();
+    await expect.element(summary).not.toBeInTheDocument();
+    await roll.getByTestId("cancel-roll").click();
+    await expect.element(summary).toBeVisible();
+
+    await history.click();
+    await expect.element(page.getByTestId("make-roll")).toBeVisible();
+    await expect.element(summary).not.toBeInTheDocument();
+    await expect.element(playerCard).not.toBeInTheDocument();
+    await history.click();
+    await expect.element(summary).toBeVisible();
+
+    const hpBar = summary.getByTestId("player-summary-hp").element().getBoundingClientRect();
+    const resourceHit = document.elementFromPoint(
+      hpBar.x + hpBar.width / 2,
+      hpBar.y + hpBar.height / 2,
+    );
+    expect(resourceHit).toBe(expand.element());
+    (resourceHit as HTMLButtonElement).click();
+    await expect.element(playerCard).toBeVisible();
+    await expect.element(collapse).toHaveFocus();
   } finally {
     table.cleanup();
   }

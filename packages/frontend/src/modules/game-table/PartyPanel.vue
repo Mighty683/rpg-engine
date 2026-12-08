@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { tr } from "../../shared/i18n";
-import { computed, useId } from "vue";
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from "vue";
 import ContentState from "../../shared/design-system/base/ContentState.vue";
 import ScreenSection from "../../shared/design-system/base/ScreenSection.vue";
 import SkeletonRegion from "../../shared/design-system/base/SkeletonRegion.vue";
@@ -9,29 +9,40 @@ import type { Attribute, PartyCharacter } from "./types";
 import PartyClassSummary from "../class-progression/PartyClassSummary.vue";
 import PlayerEquipment from "./PlayerEquipment.vue";
 import PartyCharacterCard from "./PartyCharacterCard.vue";
+import VitalResourceSummary from "../../shared/design-system/domain/VitalResourceSummary.vue";
+import AttributeRollButton from "./AttributeRollButton.vue";
 
 const props = defineProps<{
   party: readonly PartyCharacter[];
   gameId?: string;
   playerCharacter?: PartyCharacter | null;
+  playerLevel?: number;
+  hidePinnedSummary?: boolean;
   isLoading?: boolean;
   isError?: boolean;
   weaponHint?: { character: PartyCharacter; weaponName: string } | null;
 }>();
+const attributes: readonly Attribute[] = ["DEX", "INS", "MIG", "WLP"];
 const headingId = useId();
-const sections = computed(() => {
-  const own = props.playerCharacter;
-  if (!own || props.isLoading || props.isError)
-    return [{ title: tr("ui.table"), members: props.party, featured: false }];
-  return [
-    { title: tr("ui.yourCharacter"), members: [own], featured: true },
-    {
-      title: tr("ui.table"),
-      members: props.party.filter((member) => member.id !== own.id),
-      featured: false,
-    },
-  ];
-});
+const characterCollapsed = ref(false);
+const expandButton = useTemplateRef("expandButton");
+const collapseButton = useTemplateRef("collapseButton");
+
+async function setCharacterCollapsed(collapsed: boolean) {
+  characterCollapsed.value = collapsed;
+  await nextTick();
+  (collapsed ? expandButton.value : collapseButton.value)?.$el.focus();
+}
+
+const showPinnedSummary = computed(() => characterCollapsed.value && !props.hidePinnedSummary);
+const own = computed(() => (props.isLoading || props.isError ? null : props.playerCharacter));
+watch(
+  () => own.value?.id,
+  () => {
+    characterCollapsed.value = false;
+  },
+);
+const tableMembers = computed(() => props.party.filter((member) => member.id !== own.value?.id));
 const emit = defineEmits<{
   rollAttribute: [character: PartyCharacter, attribute: Attribute];
   rollWeapon: [character: PartyCharacter, weaponId: string];
@@ -42,21 +53,9 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div :class="{ 'player-layout': sections.length > 1 }">
-    <component
-      :is="section.featured ? 'section' : ScreenSection"
-      v-for="section in sections"
-      :key="section.title"
-      :aria-labelledby="headingId + (section.featured ? '-player' : '-table')"
-      :class="section.featured ? 'min-w-0' : 'p-large'"
-    >
-      <h2
-        v-if="!section.featured"
-        :id="headingId + (section.featured ? '-player' : '-table')"
-        class="text-section font-semibold"
-      >
-        {{ section.title }}
-      </h2>
+  <div class="space-y-medium" :class="{ 'pb-page-wide sm:pb-page': own && showPinnedSummary }">
+    <ScreenSection :aria-labelledby="headingId" class="p-large">
+      <h2 :id="headingId" class="text-section font-semibold">{{ tr("ui.table") }}</h2>
       <SkeletonRegion
         v-if="isLoading"
         :label="tr('ui.loadingParty')"
@@ -72,19 +71,13 @@ const emit = defineEmits<{
       />
       <ul
         v-else
-        class="relative grid"
-        :class="
-          section.featured
-            ? 'featured-character table-cards-featured'
-            : 'party-grid table-cards-compact grid-cols-2 pt-small md:grid-cols-3 lg:grid-cols-4'
-        "
-        :data-testid="section.featured ? 'player-character' : 'party-list'"
+        class="party-grid table-cards-compact relative grid grid-cols-2 pt-small md:grid-cols-3 lg:grid-cols-4"
+        data-testid="party-list"
       >
         <PartyCharacterCard
-          v-for="member in section.members"
+          v-for="member in tableMembers"
           :key="member.id"
           :member="member"
-          :player-label-id="section.featured ? headingId + '-player' : undefined"
           :can-edit="Boolean(gameId && member.canRoll)"
           :can-view="Boolean(gameId)"
           @edit="emit('openSheet', member.id)"
@@ -99,11 +92,8 @@ const emit = defineEmits<{
               @open-sheet="emit('openSheet', member.id)"
             />
           </template>
-          <template v-if="section.featured && gameId" #equipment>
-            <PlayerEquipment :game-id="gameId" :character-id="member.id" />
-          </template>
         </PartyCharacterCard>
-        <slot v-if="!section.featured" />
+        <slot />
       </ul>
       <p
         v-if="!isLoading && !isError && !party.length"
@@ -112,16 +102,11 @@ const emit = defineEmits<{
       >
         {{ tr("ui.noActiveCharacters") }}
       </p>
-      <p
-        v-if="playerCharacter && !section.featured && !isLoading && !isError"
-        class="empty-player-table text-muted"
-      >
+      <p v-if="own" class="empty-player-table text-muted">
         {{ tr("ui.noOtherCharactersOrNpcsAtTheTable") }}
       </p>
       <p
-        v-if="
-          weaponHint && section.members.some((member) => member.id === weaponHint?.character.id)
-        "
+        v-if="weaponHint && party.some((member) => member.id === weaponHint?.character.id)"
         role="alert"
         class="text-error pt-medium"
         data-testid="weapon-setup-hint"
@@ -136,33 +121,113 @@ const emit = defineEmits<{
           >{{ tr("ui.openCharacterSheet") }}</UButton
         >
       </p>
-    </component>
+    </ScreenSection>
+    <template v-if="own">
+      <UContainer
+        v-if="showPinnedSummary"
+        class="pointer-events-none fixed inset-x-0 bottom-0 z-30 pb-small"
+      >
+        <div
+          class="pointer-events-auto relative isolate mx-auto grid max-w-6xl gap-small rounded-panel border border-default bg-default p-small sm:flex sm:items-center"
+          data-testid="collapsed-player-character"
+        >
+          <UButton
+            ref="expandButton"
+            class="absolute inset-0 rounded-panel"
+            color="neutral"
+            variant="ghost"
+            :aria-label="tr('ui.openPlayerCharacter', { name: own.name })"
+            :aria-expanded="false"
+            data-testid="open-player-character"
+            @click="setCharacterCollapsed(false)"
+          />
+          <div class="pointer-events-none relative flex min-w-0 items-center gap-small px-small">
+            <span class="flex min-w-0 flex-wrap items-center gap-x-small gap-y-tight">
+              <span class="wrap-anywhere text-body font-semibold">{{ own.name }}</span>
+              <UBadge v-if="playerLevel != null" color="neutral" variant="outline" size="sm">
+                {{ tr("ui.lvValue1", { value1: playerLevel }) }}
+              </UBadge>
+            </span>
+          </div>
+          <VitalResourceSummary
+            class="pointer-events-none relative min-w-0 sm:max-w-3xs sm:flex-1"
+            :hp="{ current: own.resources.hp, max: own.maxima.hp }"
+            :mp="{ current: own.resources.mp, max: own.maxima.mp }"
+            hp-test-id="player-summary-hp"
+            compact
+          />
+          <div
+            class="pointer-events-none relative grid grid-cols-4 gap-tight sm:ml-auto"
+            role="group"
+            :aria-label="tr('ui.attributes2')"
+            data-testid="player-quick-rolls"
+          >
+            <AttributeRollButton
+              v-for="attribute in attributes"
+              class="pointer-events-auto"
+              :key="attribute"
+              :attribute="attribute"
+              :sides="(own.currentDice ?? own.baseDice)[attribute]"
+              :character-name="own.name"
+              :can-roll="own.canRoll"
+              @roll="emit('rollAttribute', own, attribute)"
+            />
+          </div>
+        </div>
+      </UContainer>
+      <section
+        v-else-if="!characterCollapsed"
+        :aria-labelledby="headingId + '-player'"
+        class="min-w-0"
+      >
+        <ul class="table-cards-featured grid min-w-0 wrap-anywhere" data-testid="player-character">
+          <PartyCharacterCard
+            :key="own.id"
+            :member="own"
+            :player-label-id="headingId + '-player'"
+            :can-edit="Boolean(gameId && own.canRoll)"
+            :can-view="Boolean(gameId)"
+            @edit="emit('openSheet', own.id)"
+            @roll-attribute="emit('rollAttribute', own, $event)"
+            @roll-weapon="emit('rollWeapon', own, $event)"
+            @needs-weapon-setup="emit('needsWeaponSetup', own, $event)"
+          >
+            <template #header-actions>
+              <UButton
+                ref="collapseButton"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-chevron-down"
+                :aria-label="tr('ui.collapsePlayerCharacter', { name: own.name })"
+                :aria-expanded="true"
+                data-testid="collapse-player-character"
+                @click="setCharacterCollapsed(true)"
+              />
+            </template>
+            <template v-if="gameId" #class-progression>
+              <PartyClassSummary
+                :game-id="gameId"
+                :member="own"
+                @open-sheet="emit('openSheet', own.id)"
+              />
+            </template>
+            <template v-if="gameId" #equipment>
+              <PlayerEquipment :game-id="gameId" :character-id="own.id" />
+            </template>
+          </PartyCharacterCard>
+        </ul>
+      </section>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.player-layout {
-  display: grid;
-  align-items: start;
-  gap: var(--spacing-medium);
-}
-.featured-character {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .empty-player-table {
   display: none;
 }
 .party-grid:not(:has(> .table-card, > [role="status"])) + .empty-player-table {
   display: block;
-}
-@media (min-width: 64rem) {
-  .player-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  }
-  .player-layout .party-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 .party-grid {
   gap: var(--table-card-grid-gap);

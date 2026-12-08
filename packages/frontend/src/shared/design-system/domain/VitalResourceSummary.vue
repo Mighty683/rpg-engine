@@ -5,10 +5,14 @@ defineProps<{
   hp: { current: number; max: number };
   mp: { current: number; max: number };
   hpTestId: string;
+  compact?: boolean;
 }>();
 </script>
 <template>
-  <div class="grid gap-card-gap text-card-label tabular-nums">
+  <div
+    class="grid tabular-nums"
+    :class="compact ? 'compact gap-tight text-meta' : 'gap-card-gap text-card-label'"
+  >
     <ResourceBar
       v-for="(stat, name) in { hp, mp }"
       :key="name"
@@ -28,5 +32,8 @@ defineProps<{
 <style scoped>
 .vital-bar.resource-bar {
   height: var(--table-card-bar-height);
+}
+.compact .vital-bar.resource-bar {
+  height: var(--spacing-large);
 }
 </style>
