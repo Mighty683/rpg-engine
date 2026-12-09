@@ -138,6 +138,19 @@ export function createMcpProposalService(
         };
       });
     },
+    inspectCharacterEdit(request, gameId, proposalId) {
+      return withActiveKey(request, async ({ tx }) => {
+        await lockGame(tx, request, gameId);
+        const row = await lockAvailableProposal(tx, request.identity.keyId, gameId, proposalId);
+        if (
+          row.receipt ||
+          row.autoApprovalRevision !== null ||
+          row.action.kind !== "edit_character"
+        )
+          throw mcpToolError("proposal_unavailable");
+        return { action: row.action, expiresAt: row.expiresAt.toISOString() };
+      });
+    },
     apply(request, gameId, proposalId, automatic) {
       return withActiveKey(request, async (scope) => {
         const { tx } = scope;

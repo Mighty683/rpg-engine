@@ -1,8 +1,9 @@
-import DieIcon from "../../src/shared/design-system/domain/DieIcon.vue";
-import RollApproval from "./RollApproval.vue";
+import SessionNotes from "../../src/modules/mcp-app/SessionNotes.vue";
+import CharacterEditReview from "../../src/modules/mcp-app/CharacterEditReview.vue";
+import RollApproval from "../../src/modules/mcp-app/RollApproval.vue";
 import { defineCustomElement } from "vue";
-import RecentRolls from "./RecentRolls.vue";
-import ReadOnlyCharacterCard from "./ReadOnlyCharacterCard.vue";
+import RecentRolls from "../../src/modules/mcp-app/RecentRolls.vue";
+import ReadOnlyCharacterCard from "../../src/modules/mcp-app/ReadOnlyCharacterCard.vue";
 
 // Let the iframe stylesheet style the same component tree as the game table.
 customElements.define(
@@ -17,7 +18,15 @@ customElements.define(
   defineCustomElement(RollApproval, { shadowRoot: false }),
 );
 
-customElements.define("rpg-die-icon", defineCustomElement(DieIcon, { shadowRoot: false }));
+customElements.define(
+  "rpg-character-edit-review",
+  defineCustomElement(CharacterEditReview, { shadowRoot: false }),
+);
+
+customElements.define(
+  "rpg-session-notes",
+  defineCustomElement(SessionNotes, { shadowRoot: false }),
+);
 
 // Runs inside the opaque-origin iframe. Only the gallery host supplies results and handles actions.
 const blocks = document.getElementById("blocks");
@@ -34,66 +43,12 @@ function element(tag, value, className) {
   return node;
 }
 
-function section(name, label) {
-  const panel = element("section");
-  panel.setAttribute("aria-label", name);
-  const header = element("header");
-  header.append(element("h2", name));
-  if (label) header.append(element("span", label, "meta"));
-  panel.append(header);
-  return panel;
-}
-
-function addList(panel, items, render, emptyText) {
-  if (!items.length) {
-    panel.append(element("p", emptyText, "detail"));
-    return;
-  }
-  const list = element("ul", undefined, "list");
-  for (const item of items) {
-    const row = element("li");
-    render(row, item);
-    list.append(row);
-  }
-  panel.append(list);
-}
-
 const attributeNames = ["DEX", "INS", "MIG", "WLP"];
 
 function characterCard(character) {
   const card = document.createElement("rpg-character-card");
   card.character = character;
   return card;
-}
-
-function changesTable(changes) {
-  const table = element("table", undefined, "diff");
-  table.setAttribute("aria-label", "Proposed field changes");
-  const headings = table.createTHead().insertRow();
-  for (const title of ["Field", "Before", "Proposed"]) {
-    const th = element("th", title, "field-head");
-    th.scope = "col";
-    headings.append(th);
-  }
-  const body = table.createTBody();
-  for (const change of changes) {
-    const row = body.insertRow();
-    row.insertCell().textContent = change.label;
-    for (const value of [change.before, change.after]) {
-      const cell = row.insertCell();
-      const text = value === null ? "None" : String(value);
-      if (change.kind === "die" && /^d(?:6|8|10|12)$/.test(text)) {
-        const die = document.createElement("rpg-die-icon");
-        die.sides = Number(text.slice(1));
-        const display = element("span", undefined, "diff-die");
-        display.append(die, text);
-        cell.append(display);
-      } else {
-        cell.textContent = text;
-      }
-    }
-  }
-  return table;
 }
 
 const reviewStatuses = {
@@ -106,41 +61,15 @@ const reviewStatuses = {
   error: "Outcome unconfirmed. Retry this proposal to retrieve its result.",
 };
 
-function reviewAction(type, proposalId, label, primary = false) {
-  const button = element("button", label, primary ? "primary" : undefined);
-  button.type = "button";
-  button.dataset.testid = `mcp-${type}`;
-  button.addEventListener("click", () => send({ type: `mcp-preview/${type}`, proposalId }));
-  return button;
-}
-
 function proposalReview(block) {
-  const panel = section(block.characterName, "Character edit");
-  panel.append(changesTable(block.changes));
-
-  const result =
-    block.status === "applied" && Number.isInteger(block.revision)
-      ? `Edit applied · Revision ${block.revision}`
-      : reviewStatuses[block.status];
-  const status = element("p", result, "status-line");
-  status.setAttribute("role", "status");
-  status.dataset.state = block.status;
-  status.dataset.testid = "review-status";
-  if (result) panel.append(status);
-  if (!["review", "error"].includes(block.status)) return panel;
-
-  const actions = element("div", undefined, "actions");
-  actions.append(
-    reviewAction(
-      "approve",
-      block.proposalId,
-      block.status === "error" ? "Retry proposal" : "Approve edit",
-      true,
-    ),
-  );
-  if (block.status === "review")
-    actions.append(reviewAction("dismiss", block.proposalId, "Dismiss"));
-  panel.append(actions);
+  const panel = document.createElement("rpg-character-edit-review");
+  panel.review = block;
+  panel.mayApprove = block.status === "review" || block.status === "error";
+  panel.mayDismiss = block.status === "review";
+  for (const action of ["approve", "dismiss"])
+    panel.addEventListener(action, () =>
+      send({ type: `mcp-preview/${action}`, proposalId: block.proposalId }),
+    );
   return panel;
 }
 
@@ -156,32 +85,9 @@ function rollReview(block) {
   return panel;
 }
 
-function disclosure(key, title, meta, body) {
-  const details = element("details");
-  details.dataset.key = key;
-  const summary = element("summary");
-  summary.dataset.testid = key;
-  summary.append(element("span", title, "summary-label name"), element("span", meta, "meta"));
-  details.append(summary, typeof body === "string" ? element("p", body, "detail") : body);
-  return details;
-}
-
 function noteResults(block) {
-  const panel = section("Session notes", "GM notebook");
-  panel.append(element("p", `“${block.query}”`, "query"));
-  addList(
-    panel,
-    block.notes,
-    (row, note) => {
-      const match = note.source === "literal" ? "Text match" : "Semantic match";
-      row.append(disclosure(`note-${note.id}`, note.title, match, note.excerpt));
-    },
-    block.semanticStatus === "ready" ? "No relevant notes found." : "No matching text found.",
-  );
-  if (block.semanticStatus === "indexing")
-    panel.append(element("p", "Semantic search is still indexing.", "meta"));
-  if (block.semanticStatus === "unavailable")
-    panel.append(element("p", "Semantic search unavailable. Try Search all entries.", "meta"));
+  const panel = document.createElement("rpg-session-notes");
+  panel.result = block;
   return panel;
 }
 
@@ -328,7 +234,7 @@ function render(result) {
   const panels = result.map((block) => {
     const panel = renderBlock(block);
     if (!panel) return element("p", "This result could not be displayed.");
-    panel.dataset.testid = block.type;
+    if (block.type !== "proposal-review") panel.dataset.testid = block.type;
     return panel;
   });
   blocks.replaceChildren(...panels);

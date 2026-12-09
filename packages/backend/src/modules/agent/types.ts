@@ -120,6 +120,8 @@ export interface AgentToolResult {
   data: unknown;
   label: string;
   action?: AgentAction;
+  /** Prepared-action preview for MCP clients when it differs from the in-game tool data. */
+  mcpPreview?: object;
 }
 export interface AgentTool extends AgentToolDefinition {
   execute(args: Record<string, unknown>): Promise<AgentToolResult>;

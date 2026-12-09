@@ -168,9 +168,12 @@ async function runSuites(connectionString, containerized) {
 let exitCode;
 const provided = process.env.TEST_DATABASE_URL;
 try {
-  if (provided) console.log("Using provided TEST_DATABASE_URL.");
-  const connectionString = provided ?? (await startPostgres());
-  exitCode = await runSuites(connectionString, provided === undefined);
+  exitCode = await run("pnpm", ["--filter", "@rpg-engine/backend", "widget:build"], process.env);
+  if (exitCode === 0) {
+    if (provided) console.log("Using provided TEST_DATABASE_URL.");
+    const connectionString = provided ?? (await startPostgres());
+    exitCode = await runSuites(connectionString, provided === undefined);
+  }
 } catch (error) {
   console.error(error.message ?? error);
   exitCode = 1;

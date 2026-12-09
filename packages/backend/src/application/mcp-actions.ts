@@ -2,6 +2,10 @@ import type { AgentReadDependencies, ContextualAgentTool } from "../modules/agen
 import type { ApprovalMode } from "../modules/auth/types.ts";
 import type { GamesService } from "../modules/games/types.ts";
 import type { McpProposalService, McpTool } from "../modules/mcp/types.ts";
+import { characterEditResourceUri } from "../modules/mcp/character-edit-resource.ts";
+import { readViewUi } from "./mcp-read-views.ts";
+import { presentTable } from "./mcp-present-table.ts";
+import { rollReview } from "./mcp-roll-review.ts";
 import { uuidSchema } from "../shared/validation/schema.ts";
 import { gameScopedSchema, withMcpGame } from "./mcp-tools.ts";
 
@@ -48,6 +52,7 @@ export function createMcpActionTools(
   prepareTools: readonly ContextualAgentTool[],
 ): McpTool[] {
   return [
+    presentTable(deps),
     ...prepareTools.map((tool): McpTool => ({
       name: tool.name,
       description:
@@ -55,18 +60,36 @@ export function createMcpActionTools(
         " For approval: manual, show the preview and wait for explicit GM approval. For approval: automatic and a clear request, call apply_proposal with approval: automatic in the same turn and report the committed result as Auto-applied.",
       parameters: gameScopedSchema(tool.parameters),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      ...(tool.name === "prepare_character_edit" && {
+        ui: { resourceUri: characterEditResourceUri, visibility: ["model"] },
+      }),
+      ...(tool.name === "prepare_throw" && { ui: readViewUi }),
       async execute({ gameId, ...args }, request) {
         const id = gameId as string;
-        const { action, data } = await withMcpGame(deps, request, id, (context) =>
-          tool.execute(args, context),
+        const { action, data, mcpPreview, review } = await withMcpGame(
+          deps,
+          request,
+          id,
+          async (context) => {
+            const result = await tool.execute(args, context);
+            const review =
+              result.action?.kind === "roll"
+                ? await rollReview(context, result.action.input)
+                : undefined;
+            return { ...result, review };
+          },
         );
         if (!action) return data;
         const proposal = await deps.proposals.prepare(request, id, action);
-        return { ...proposal, preview: data };
+        const presentation = review && {
+          blocks: [{ ...review, ...proposal, input: { ...args, gameId: id } }],
+        };
+        return { ...proposal, preview: mcpPreview ?? data, ...(presentation && { presentation }) };
       },
     })),
     {
       name: "apply_proposal",
+      ui: { visibility: ["model", "app"] },
       description:
         "Apply the prepared roll or edit. Pass approval: automatic only when the preview returned automatic eligibility. Otherwise omit approval and wait for the GM to explicitly approve the preview. If automatic approval is no longer available, ask the GM to review the preview or prepare it again.",
       parameters: gameScopedSchema({

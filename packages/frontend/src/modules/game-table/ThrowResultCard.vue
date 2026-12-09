@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { tr } from "../../shared/i18n";
-import type { ThrowRecord } from "./types";
+import type { ThrowResultEntry } from "./types";
 import DieIcon from "../../shared/design-system/domain/DieIcon.vue";
 
-defineProps<{ entry: ThrowRecord; highlighted?: boolean; readOnly?: boolean }>();
+defineProps<{ entry: ThrowResultEntry; highlighted?: boolean; readOnly?: boolean }>();
 defineEmits<{ reroll: []; remove: [] }>();
 
-const kindLabel: Record<ThrowRecord["kind"], string> = {
+const kindLabel: Record<ThrowResultEntry["kind"], string> = {
   "attribute-check": tr("ui.attributeCheck"),
   "attribute-roll": tr("ui.attributeRoll"),
   "weapon-accuracy": tr("ui.weaponAccuracy"),
@@ -22,7 +22,7 @@ const resultLabel = {
   none: "",
 };
 
-function title(entry: ThrowRecord) {
+function title(entry: ThrowResultEntry) {
   const actor =
     entry.setup.type === "npc-attribute" || entry.setup.type === "npc-attack" || entry.setup.npcId
       ? tr("ui.gmValue1", { value1: entry.characterName })
@@ -33,7 +33,7 @@ function title(entry: ThrowRecord) {
           : entry.characterName;
   return [actor, entry.equipmentName ?? kindLabel[entry.kind]].filter(Boolean).join(" · ");
 }
-function outcomeText(entry: ThrowRecord) {
+function outcomeText(entry: ThrowResultEntry) {
   if (!entry.outcome.second || !entry.outcome.winner) return "";
   return entry.outcome.winner === "tie"
     ? tr("ui.tieReroll")
@@ -151,7 +151,7 @@ function dieLabel(die: { label: string | null; size: number }) {
       ><span v-if="resultLabel[entry.outcome.first.result]">
         ({{ resultLabel[entry.outcome.first.result] }})</span
       ><template v-if="entry.outcome.second">
-        {{ tr("ui.vs") }} <strong>{{ entry.outcome.second.total }}</strong
+        {{ ` ${tr("ui.vs")} ` }}<strong>{{ entry.outcome.second.total }}</strong
         ><span v-if="resultLabel[entry.outcome.second.result]">
           ({{ resultLabel[entry.outcome.second.result] }})</span
         >

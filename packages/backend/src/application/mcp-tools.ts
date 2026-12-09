@@ -11,6 +11,7 @@ import { uuidSchema } from "../shared/validation/schema.ts";
 import type { ObjectInputSchema } from "../shared/validation/types.ts";
 import { agentReadTools } from "./agent-reads.ts";
 import { scopedReads } from "./agent-scope.ts";
+import { executeReadView, partyPresentation, readViewUi } from "./mcp-read-views.ts";
 
 const emptySchema: ObjectInputSchema = {
   type: "object",
@@ -93,12 +94,12 @@ function adaptReadTool(
     description: tool.description,
     parameters: gameScopedSchema(tool.parameters),
     annotations: readAnnotations,
+    ...(["read_character", "search_notes", "read_throws"].includes(tool.name) && {
+      ui: readViewUi,
+    }),
     execute: ({ gameId, ...args }, request) =>
-      withMcpGame(
-        deps,
-        request,
-        gameId as string,
-        async (context) => (await tool.execute(args, context)).data,
+      withMcpGame(deps, request, gameId as string, (context) =>
+        executeReadView(tool, args, context),
       ),
   };
 }
@@ -129,12 +130,14 @@ export function createMcpReadTools(
     },
     {
       name: "get_table",
+      ui: { ...readViewUi, visibility: ["model", "app"] },
       annotations: readAnnotations,
       description:
         "Read the active party and NPCs in one of your games. Use their IDs to call other tools.",
       parameters: gameScopedSchema(emptySchema),
       execute: ({ gameId }, request) =>
         withMcpGame(deps, request, gameId as string, ({ table }) => ({
+          presentation: partyPresentation(table.party),
           party: table.party.map(({ id, name }) => ({ id, name })),
           npcs: table.npcs.map(({ id, name, relationship }) => ({ id, name, relationship })),
         })),

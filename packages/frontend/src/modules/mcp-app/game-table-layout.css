@@ -1,0 +1,142 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  min-width: 0;
+  background: transparent;
+}
+:root {
+  color-scheme: light dark;
+}
+body {
+  color: var(--ui-text);
+  font: var(--text-small)/var(--text-small--line-height) var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+main,
+.game-table-view {
+  display: grid;
+  gap: var(--spacing-medium);
+}
+rpg-character-card,
+.game-table-view > .character-card {
+  display: grid;
+  min-width: 0;
+}
+@media (min-width: 28rem) {
+  main:has(> rpg-character-card),
+  .game-table-view:has(> .character-card) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  main > :not(rpg-character-card),
+  .game-table-view > :not(.character-card) {
+    grid-column: 1 / -1;
+  }
+}
+section,
+.empty-result {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: var(--spacing-divider) solid var(--ui-border-accented);
+  border-radius: var(--radius-panel);
+  padding: var(--spacing-large);
+  background: var(--ui-bg);
+}
+header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--spacing-small);
+}
+header {
+  justify-content: space-between;
+  margin-bottom: var(--spacing-large);
+}
+h2,
+p {
+  margin: 0;
+}
+h2 {
+  font: 600 var(--text-section)/var(--text-label--line-height) var(--font-sans);
+  letter-spacing: -0.025em;
+  color: var(--ui-text-highlighted);
+}
+.meta,
+.detail {
+  color: var(--ui-text-muted);
+}
+.meta {
+  font-size: var(--text-label);
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.list > li + li {
+  border-top: var(--spacing-divider) solid var(--ui-border);
+}
+.name {
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+summary {
+  cursor: pointer;
+}
+summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+summary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-medium);
+  list-style: none;
+  min-height: 2.75rem;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::after {
+  content: "";
+  flex: none;
+  width: 0.45em;
+  height: 0.45em;
+  border-right: 1.5px solid var(--ui-text-muted);
+  border-bottom: 1.5px solid var(--ui-text-muted);
+  transform: rotate(45deg);
+}
+details[open] > summary::after {
+  transform: rotate(225deg);
+}
+details .summary-label {
+  flex: 1;
+  min-width: 0;
+}
+.detail {
+  padding: 0 0 var(--spacing-medium);
+  white-space: pre-wrap;
+}
+.query {
+  margin-bottom: var(--spacing-medium);
+  color: var(--ui-text-toned);
+}
+@media (max-width: 320px) {
+  h2 {
+    font-size: var(--text-body);
+  }
+}
+@media (pointer: coarse) {
+  summary {
+    min-height: 44px;
+  }
+}
+
+@media (min-width: 32rem) {
+  section,
+  .empty-result {
+    padding: var(--spacing-section);
+  }
+}

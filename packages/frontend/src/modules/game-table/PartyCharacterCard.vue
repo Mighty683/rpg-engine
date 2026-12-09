@@ -78,6 +78,7 @@ const attributes: readonly Attribute[] = ["DEX", "INS", "MIG", "WLP"];
         :hp="{ current: member.resources.hp, max: member.maxima.hp }"
         :mp="{ current: member.resources.mp, max: member.maxima.mp }"
         hp-test-id="party-hp"
+        mp-test-id="party-mp"
       />
       <div class="attribute-row" :aria-label="tr('ui.attributes2')">
         <AttributeRollButton

@@ -5,6 +5,7 @@ defineProps<{
   hp: { current: number; max: number };
   mp: { current: number; max: number };
   hpTestId: string;
+  mpTestId?: string;
   compact?: boolean;
 }>();
 </script>
@@ -23,7 +24,7 @@ defineProps<{
       class="vital-bar"
     >
       <strong class="me-card-gap">{{ name.toUpperCase() }}</strong>
-      <span :data-testid="name === 'hp' ? hpTestId : undefined"
+      <span :data-testid="name === 'hp' ? hpTestId : mpTestId"
         >{{ stat.current }} / {{ stat.max }}</span
       >
     </ResourceBar>

@@ -1,9 +1,9 @@
 # Game Table MCP Apps views
 
 **Created:** 2026-12-08
-**Status:** Tech
+**Status:** Verification. All seven views are implemented. The graphical Codex Desktop check is open.
 
-Give a GM interactive game-table results inside an MCP Apps host. Codex Desktop is the first target. The first implementation design covers character-edit review. The same iframe can show a single character card or one card per active party member, alone or alongside a proposed edit. The gallery also includes recent rolls and session notes.
+A GM can inspect a character, compare the active party, review an edit alone or beside the party, approve a roll, inspect roll history, and search session notes through authenticated MCP tools.
 
 ## Task documents
 
@@ -11,6 +11,8 @@ Give a GM interactive game-table results inside an MCP Apps host. Codex Desktop 
 2. [UX, iframe prototypes and use cases](ux.md)
 3. [Technical design](tech.md)
 4. [MCP HTTP contract](openapi.yaml)
+5. [Handover and acceptance tests](handover.md)
+6. [Implementation plan](plan.md)
 
 ## Related work
 

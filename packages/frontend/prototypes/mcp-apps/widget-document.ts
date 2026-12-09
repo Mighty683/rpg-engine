@@ -1,5 +1,5 @@
 import theme from "../../src/style.css?inline";
-import layout from "./widget.css?raw";
+import layout from "../../src/modules/mcp-app/game-table-layout.css?raw";
 import { componentStyles, renderer } from "virtual:mcp-widget-bundle";
 
 /** The same offline document renders every simulated MCP result in the gallery. */

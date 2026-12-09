@@ -275,6 +275,8 @@ export function createApplication(
       addresses: new PostgresRateStore(database, "mcp-addresses"),
     },
     rateOptions: options.mcpLimits,
+    characterEditView: options.characterEditView,
+    gameTableView: options.gameTableView,
     shutdown: shutdown.signal,
   });
   app.all(/^\/api\/mcp$/, mcp.route);

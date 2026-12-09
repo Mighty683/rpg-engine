@@ -15,6 +15,7 @@
     "check:tokens": "eslint src && eslint --config eslint.styles.config.mjs src && stylelint \"src/**/*.{css,vue}\""
   },
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.0.4",
     "@nuxt/ui": "4.12.0",
     "@rpg-engine/api-schema": "workspace:*",
     "@tanstack/vue-query": "^5.106.0",

@@ -159,3 +159,18 @@ export type PartyCharacter = {
   canRoll: boolean;
   tags?: Tag[];
 };
+
+export type ThrowResultEntry = Pick<
+  ThrowRecord,
+  | "id"
+  | "private"
+  | "kind"
+  | "role"
+  | "characterId"
+  | "characterName"
+  | "equipmentName"
+  | "outcome"
+  | "canRemove"
+> & {
+  setup: Pick<ResolvedSetup, "type" | "npcId" | "note">;
+};

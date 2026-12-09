@@ -9,6 +9,9 @@
         "histoire.config.ts",
         "prototypes/histoire.setup.ts",
         "prototypes/**/*.story.vue",
+        "prototypes/mcp-apps/widget.js",
+        "src/modules/mcp-app/character-edit-entry.ts",
+        "src/modules/mcp-app/game-table-entry.ts",
         "vitest.browser.config.ts",
         "{src,prototypes}/**/*.browser.ts"
       ]

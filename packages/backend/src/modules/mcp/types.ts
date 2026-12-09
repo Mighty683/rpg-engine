@@ -19,6 +19,10 @@ export interface McpTool {
     idempotentHint?: boolean;
     openWorldHint?: boolean;
   };
+  ui?: {
+    resourceUri?: string;
+    visibility: ("model" | "app")[];
+  };
   execute(args: Record<string, unknown>, context: McpCallContext): Promise<unknown>;
 }
 
@@ -52,6 +56,14 @@ export interface McpProposalService {
     gameId: string,
     action: AgentAction,
   ): Promise<{ proposalId: string; expiresAt: string; approval: "manual" | "automatic" }>;
+  inspectCharacterEdit(
+    request: McpCallContext,
+    gameId: string,
+    proposalId: string,
+  ): Promise<{
+    action: Extract<AgentAction, { kind: "edit_character" }>;
+    expiresAt: string;
+  }>;
   apply(
     request: McpCallContext,
     gameId: string,

@@ -60,6 +60,13 @@ export class GameTablePage {
     return this.page.getByTestId("party-card").filter({ hasText: name });
   }
 
+  async partyHealthAndInsight(name: string) {
+    const card = this.partyCard(name);
+    const hp = await card.getByTestId("party-hp").innerText();
+    const ins = await card.getByTestId("roll-attribute-INS").innerText();
+    return { hp: Number(hp.split("/")[0]), ins: ins.trim().split("\n").at(-1) };
+  }
+
   throwEntries() {
     return this.page.getByTestId("throw-entry");
   }

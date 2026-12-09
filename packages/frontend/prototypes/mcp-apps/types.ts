@@ -1,3 +1,4 @@
+import type { CharacterEditReviewView } from "../../src/modules/mcp-app/types";
 import type { PartyCharacter, ThrowRecord } from "../../src/modules/game-table/types";
 
 export interface CharacterCardBlock {
@@ -5,7 +6,7 @@ export interface CharacterCardBlock {
   character: Omit<PartyCharacter, "canRoll"> | null;
 }
 
-export type ProposalStatus =
+type ProposalStatus =
   | "review"
   | "applying"
   | "applied"
@@ -14,18 +15,10 @@ export type ProposalStatus =
   | "expired"
   | "error";
 
-export interface ProposalReviewBlock {
+export interface ProposalReviewBlock extends CharacterEditReviewView {
   type: "proposal-review";
   proposalId: string;
-  characterName: string;
-  changes: {
-    kind?: "die";
-    label: string;
-    before: string | number | null;
-    after: string | number | null;
-  }[];
   status: ProposalStatus;
-  revision?: number;
 }
 
 export interface RollReviewBlock {

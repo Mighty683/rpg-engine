@@ -34,6 +34,9 @@ export type ApplicationOptions = {
   eventStreams?: Partial<EventStreamOptions>;
   mutationLimits?: Partial<MutationLimitOptions>;
   mcpLimits?: Partial<McpRateOptions>;
+  /** Packaged HTML for the versioned MCP Apps character-edit resource. */
+  characterEditView?: string;
+  gameTableView?: string;
   errorLogger?: HttpErrorLogger;
 };
 

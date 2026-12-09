@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { createApp, h, shallowRef } from "vue";
-import ReadOnlyCharacterCard from "./ReadOnlyCharacterCard.vue";
+import ReadOnlyCharacterCard from "../../src/modules/mcp-app/ReadOnlyCharacterCard.vue";
 import { createWidgetFixtures } from "./fixtures";
 import type { CharacterCardBlock } from "./types";
 

@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { expect, it, vi } from "vite-plus/test";
+import {
+  gameTableResourceUri,
+  loadCharacterEditView,
+  loadGameTableView,
+} from "../../../backend/src/modules/mcp/character-edit-resource.ts";
 import { createApiFixture, csrfHeaders, readPersistedState, type ApiFixture } from "./fixtures.ts";
 import {
   callMcpTool,
@@ -8,11 +13,14 @@ import {
   legacyMcpVersion,
   mcpAccept,
   mcpRpc,
+  modernMcpVersion,
   readMcpEnvelope,
 } from "./mcp-fixture.ts";
 
 const keyPath = "/account/mcp-keys";
 const postHeaders = { "content-type": "application/json", accept: mcpAccept };
+const viewUri = "ui://rpg-engine/character-edit/v1";
+const viewMimeType = "text/html;profile=mcp-app";
 
 async function gameState(fixture: ApiFixture) {
   return {
@@ -25,6 +33,164 @@ async function gameState(fixture: ApiFixture) {
     proposals: (await fixture.pool.query("SELECT id FROM mcp_action_proposals ORDER BY id")).rows,
   };
 }
+
+it("API-01 and API-14 discover and read the packaged views with both MCP revisions", async () => {
+  const f = await createApiFixture("mcp_apps_discovery", {
+    application: { characterEditView: loadCharacterEditView(), gameTableView: loadGameTableView() },
+  });
+  try {
+    const { secret } = await issueMcpKey(f, "gm");
+    const other = await issueMcpKey(f, "outsider");
+    const before = await gameState(f);
+    const initialize = await mcpRpc(f, secret, "initialize", {
+      protocolVersion: legacyMcpVersion,
+      capabilities: {},
+      clientInfo: { name: "integration-tests", version: "1" },
+    });
+    expect(initialize.status).toBe(200);
+    expect((await readMcpEnvelope(initialize)).result).toMatchObject({
+      protocolVersion: legacyMcpVersion,
+      capabilities: { resources: {} },
+    });
+    const discover = await mcpRpc(f, secret, "server/discover", {}, { modern: true });
+    expect(discover.status).toBe(200);
+    expect((await readMcpEnvelope(discover)).result).toMatchObject({
+      supportedVersions: [modernMcpVersion],
+      capabilities: { resources: {} },
+    });
+    for (const modern of [false, true]) {
+      const tools = await mcpRpc(f, secret, "tools/list", {}, { modern });
+      expect(tools.status).toBe(200);
+      expect(tools.headers.get("mcp-session-id")).toBeNull();
+      const {
+        result: { tools: descriptors },
+      } = await readMcpEnvelope(tools);
+      for (const { name, _meta } of descriptors) {
+        expect(_meta.ui).toEqual(
+          name === "prepare_character_edit"
+            ? { resourceUri: viewUri, visibility: ["model"] }
+            : name === "apply_proposal"
+              ? { visibility: ["model", "app"] }
+              : [
+                    "present_table",
+                    "get_table",
+                    "read_character",
+                    "read_throws",
+                    "search_notes",
+                    "prepare_throw",
+                  ].includes(name)
+                ? {
+                    resourceUri: gameTableResourceUri,
+                    visibility: name === "get_table" ? ["model", "app"] : ["model"],
+                  }
+                : { visibility: ["model"] },
+        );
+      }
+      expect(descriptors.map(({ name }: { name: string }) => name)).toEqual(
+        expect.arrayContaining(["prepare_character_edit", "apply_proposal", "set_approval_mode"]),
+      );
+
+      const resources = await mcpRpc(f, secret, "resources/list", {}, { modern });
+      expect(resources.status).toBe(200);
+      expect((await readMcpEnvelope(resources)).result.resources).toEqual([
+        expect.objectContaining({ uri: viewUri, mimeType: viewMimeType }),
+        expect.objectContaining({ uri: gameTableResourceUri, mimeType: viewMimeType }),
+      ]);
+      for (const uri of [viewUri, gameTableResourceUri]) {
+        const resource = await mcpRpc(f, secret, "resources/read", { uri }, { modern });
+        expect(resource.status).toBe(200);
+        expect(resource.headers.get("cache-control")).toBe("no-store");
+        const {
+          result: { contents },
+        } = await readMcpEnvelope(resource);
+        expect(contents).toEqual([
+          {
+            uri,
+            mimeType: viewMimeType,
+            text: expect.stringContaining('<main id="blocks"'),
+            _meta: {
+              ui: {
+                prefersBorder: false,
+                csp: {
+                  connectDomains: [],
+                  resourceDomains: [],
+                  frameDomains: [],
+                  baseUriDomains: [],
+                },
+              },
+            },
+          },
+        ]);
+        const { text } = contents[0];
+        expect(text).toContain("<!doctype html>");
+        expect(text).toContain("<style>");
+        expect(text).toContain("<script>");
+        expect(text).not.toMatch(/<(?:script|img|link)\b[^>]*(?:src|href)\s*=/i);
+        for (const privateValue of [
+          secret,
+          other.secret,
+          f.ids.game,
+          f.ids.gmCharacter,
+          "GM sheet",
+        ])
+          expect(text).not.toContain(privateValue);
+        const otherResource = await mcpRpc(f, other.secret, "resources/read", { uri }, { modern });
+        expect(otherResource.status).toBe(200);
+        expect((await readMcpEnvelope(otherResource)).result.contents[0].text).toBe(text);
+      }
+    }
+    expect(await gameState(f)).toEqual(before);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it("API-02 guards resource reads and preserves the resource-not-found error", async () => {
+  const f = await createApiFixture("mcp_apps_read_errors", {
+    application: { characterEditView: loadCharacterEditView(), gameTableView: loadGameTableView() },
+  });
+  try {
+    const { secret, key } = await issueMcpKey(f, "gm");
+    const before = await gameState(f);
+    const unknownUri = "ui://rpg-engine/character-edit/v2";
+    for (const modern of [false, true]) {
+      const unknown = await mcpRpc(f, secret, "resources/read", { uri: unknownUri }, { modern });
+      expect(unknown.status).toBe(200);
+      expect(await readMcpEnvelope(unknown)).toMatchObject({
+        error: { code: -32602, data: { uri: unknownUri } },
+      });
+    }
+    const invalidRouting: NonNullable<Parameters<typeof mcpRpc>[4]>[] = [
+      { omitHeaders: ["mcp-name"] },
+      { headers: { "mcp-name": unknownUri } },
+      { omitHeaders: ["mcp-method"] },
+      { headers: { "mcp-method": "resources/list" } },
+    ];
+    for (const options of invalidRouting) {
+      const response = await mcpRpc(
+        f,
+        secret,
+        "resources/read",
+        { uri: viewUri },
+        { modern: true, ...options },
+      );
+      expect(response.status).toBe(400);
+      expect(await readMcpEnvelope(response)).toMatchObject({ error: { code: -32020 } });
+    }
+    expect((await f.request(`${keyPath}/${key.id}`, "gm", "DELETE")).status).toBe(204);
+    for (const invalid of [null, secret]) {
+      for (const uri of [viewUri, gameTableResourceUri]) {
+        const unauthorized = await mcpRpc(f, invalid, "resources/read", { uri }, { modern: true });
+        expect(unauthorized.status).toBe(401);
+        expect(unauthorized.headers.get("www-authenticate")).toBe("Bearer");
+        expect(await unauthorized.json()).toEqual({ error: { code: "ERR01" } });
+      }
+    }
+    expect(await gameState(f)).toEqual(before);
+  } finally {
+    await f.cleanup();
+  }
+});
 
 it("MCP-API-02 rejects account-key and game access credential confusion", async () => {
   const configuredOrigin = "http://allowed.example";
@@ -309,13 +475,36 @@ it("MCP-API-05 discovers only current GM games with stable paging", async () => 
   }
 });
 
-it("MCP-API-06 reuses active table, visibility and note search projections", async () => {
+it("API-09, API-10 and API-11 reuse active table, visibility and note search projections", async () => {
   vi.stubEnv("AGENT_ENABLED", "false");
   const f = await createApiFixture("mcp_read_projections");
   try {
     const { ids, pool } = f;
     const { secret } = await issueMcpKey(f, "gm");
     await pool.query("UPDATE characters SET gm_active=true WHERE id=$1", [ids.gmCharacter]);
+    const activePartyCall = () => callMcpTool(f, secret, "get_table", { gameId: ids.game });
+    const characterCall = (id: string) =>
+      callMcpTool(f, secret, "read_character", { gameId: ids.game, id, sections: ["stats"] });
+    const emptyCharacter = { blocks: [{ type: "character-card", character: null }] };
+    const { data: active } = await activePartyCall();
+    expect(
+      active.presentation.blocks.map((block: { character: { id: string } }) => block.character.id),
+    ).toEqual(active.party.map((member: { id: string }) => member.id));
+    expect(active.party.map((member: { id: string }) => member.id)).toEqual(
+      expect.arrayContaining([ids.gmCharacter, ids.playerCharacter]),
+    );
+    expect((await characterCall("Player sheet")).data).toMatchObject({
+      id: ids.playerCharacter,
+      presentation: { blocks: [{ character: { id: ids.playerCharacter } }] },
+    });
+    expect((await characterCall("nonexistent character")).data.presentation).toEqual(
+      emptyCharacter,
+    );
+    await pool.query("UPDATE characters SET name='GM sheet' WHERE id=$1", [ids.playerCharacter]);
+    expect((await characterCall("GM sheet")).data.presentation).toEqual(emptyCharacter);
+    await pool.query("UPDATE characters SET name='Player sheet' WHERE id=$1", [
+      ids.playerCharacter,
+    ]);
     const npcId = randomUUID();
     const noteId = randomUUID();
     const foreignNoteId = randomUUID();
@@ -363,6 +552,10 @@ it("MCP-API-06 reuses active table, visibility and note search projections", asy
       expect(response.status).toBe(201);
       return (await response.json()).throw.id;
     }
+    expect((await callMcpTool(f, secret, "read_throws", { gameId: ids.game })).data).toEqual({
+      result: [],
+      presentation: { blocks: [{ type: "roll-history", rolls: [] }] },
+    });
     const publicId = await roll("gm", false, "gm");
     const ownPrivate = await roll("gm", true, "gm");
     const peerPrivateResponse = await f.request(`/games/${ids.game}/throws`, "player", "POST", {
@@ -386,11 +579,12 @@ it("MCP-API-06 reuses active table, visibility and note search projections", asy
     const state = await gameState(f);
     const call = (name: string, params = {}) =>
       callMcpTool(f, secret, name, { gameId: ids.game, ...params });
-    expect(await call("get_table")).toEqual({
+    expect(await call("get_table")).toMatchObject({
       isError: false,
       data: {
         party: [{ id: ids.gmCharacter, name: "GM sheet" }],
         npcs: [{ id: npcId, name: "Hidden Sentinel", relationship: "enemy" }],
+        presentation: { blocks: [{ type: "character-card", character: { id: ids.gmCharacter } }] },
       },
     });
     expect(
@@ -400,10 +594,15 @@ it("MCP-API-06 reuses active table, visibility and note search projections", asy
           sections: ["stats", "skills", "equipment"],
         })
       ).data,
-    ).toMatchObject({ id: ids.gmCharacter, name: "GM sheet", level: 5 });
+    ).toMatchObject({
+      id: ids.gmCharacter,
+      name: "GM sheet",
+      level: 5,
+      presentation: { blocks: [{ type: "character-card", character: { id: ids.gmCharacter } }] },
+    });
     for (const unavailable of [ids.playerCharacter, ids.foreignCharacter])
       expect((await call("read_character", { id: unavailable, sections: ["stats"] })).data).toEqual(
-        { found: false },
+        { found: false, presentation: { blocks: [{ type: "character-card", character: null }] } },
       );
     expect(
       await call("read_character", { id: ids.gmCharacter, sections: ["unknown"] }),
@@ -417,12 +616,37 @@ it("MCP-API-06 reuses active table, visibility and note search projections", asy
     const hits = (await call("search_notes", { query: "northeast tower" })).data;
     expect(hits.semanticStatus).toBe("unavailable");
     expect(hits.matches).toMatchObject([{ entryId: noteId, source: "literal" }]);
+    expect(hits.presentation.blocks).toMatchObject([
+      {
+        type: "note-results",
+        query: "northeast tower",
+        semanticStatus: "unavailable",
+        matchCount: 1,
+        notes: [
+          { id: noteId, source: "literal", excerpt: expect.stringContaining("northeast tower") },
+        ],
+      },
+    ]);
+    expect(
+      (await call("search_notes", { query: "unmatched string" })).data.presentation.blocks[0],
+    ).toMatchObject({ notes: [], matchCount: 0 });
     const notes = (await call("get_notes", { entryIds: [noteId, foreignNoteId] })).data;
     expect(notes).toMatchObject({
       entries: [{ entryId: noteId }],
       missingEntryIds: [foreignNoteId],
     });
-    const throws = (await call("read_throws")).data.result;
+    const history = (await call("read_throws")).data;
+    const throws = history.result;
+    expect(history.presentation.blocks).toMatchObject([
+      {
+        type: "roll-history",
+        rolls: [
+          { id: publicId, private: false, outcome: throws[0].outcome, canRemove: false },
+          { id: ownPrivate, private: true, outcome: throws[1].outcome, canRemove: false },
+        ],
+      },
+    ]);
+    expect(history.presentation.blocks[0].rolls[0]).not.toHaveProperty("createdAt");
     expect(throws.map((record: { id: string }) => record.id)).toEqual([publicId, ownPrivate]);
     expect(throws.some((record: { id: string }) => record.id === otherPrivate)).toBe(false);
     const inaccessibleReroll = await call("prepare_throw", {
@@ -439,6 +663,69 @@ it("MCP-API-06 reuses active table, visibility and note search projections", asy
     );
     expect(inaccessibleReroll.data).toEqual({ reason: "The source throw is unavailable." });
     expect(await gameState(f)).toEqual(state);
+    await pool.query("UPDATE characters SET gm_active=false WHERE id=$1", [ids.gmCharacter]);
+    expect((await activePartyCall()).data.presentation).toEqual({ blocks: [] });
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it("API-11 reports semantic matches and indexing independently from the match count", async () => {
+  const vector = [1, ...Array<number>(1023).fill(0)];
+  const f = await createApiFixture("mcp_notes_card_coverage", {
+    application: { noteEmbeddings: { embed: async () => [vector] } },
+  });
+  const title = "River crossing";
+  const content = { ops: [{ insert: "The brass compass was under the bridge.\n" }] };
+  try {
+    const { secret } = await issueMcpKey(f, "gm");
+    const { ids, pool } = f;
+    const note = randomUUID();
+    const foreign = randomUUID();
+    for (const [id, gameId] of [
+      [note, ids.game],
+      [foreign, ids.otherGame],
+    ]) {
+      await pool.query(
+        "INSERT INTO game_note_entries(id,game_id,title,content,text_fingerprint) VALUES ($1,$2,$3,$4,'fixture')",
+        [id, gameId, title, content],
+      );
+    }
+    const search = async () =>
+      (
+        await callMcpTool(f, secret, "search_notes", {
+          gameId: ids.game,
+          query: "navigation",
+        })
+      ).data.presentation.blocks;
+    expect(await search()).toMatchObject([
+      { semanticStatus: "indexing", matchCount: 0, notes: [] },
+    ]);
+    for (const [id, gameId] of [
+      [note, ids.game],
+      [foreign, ids.otherGame],
+    ]) {
+      await pool.query(
+        "INSERT INTO game_note_passages(game_id,entry_id,ordinal,passage_text,text_fingerprint,embedding) VALUES ($1,$2,0,$3,'fixture',$4::vector)",
+        [gameId, id, "The brass compass was under the bridge.", JSON.stringify(vector)],
+      );
+    }
+    const before = await gameState(f);
+    expect(await search()).toMatchObject([
+      {
+        semanticStatus: "ready",
+        matchCount: 1,
+        notes: [
+          {
+            id: note,
+            title,
+            excerpt: "The brass compass was under the bridge.",
+            source: "semantic",
+          },
+        ],
+      },
+    ]);
+    expect(await gameState(f)).toEqual(before);
   } finally {
     await f.cleanup();
   }

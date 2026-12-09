@@ -41,7 +41,11 @@ paths:
       tags: [Game Table MCP]
       description: >-
         Send one JSON-RPC message with Accept allowing application/json and text/event-stream.
-        The server advertises current tool argument schemas through tools/list. Game authority is
+        tools/list advertises tool argument schemas and links tools to the versioned character edit
+        and game table views. resources/list advertises the available resources and an
+        exact resources/read returns its bundled HTML. Read tools include an ordered list of
+        display blocks in structuredContent.presentation.blocks. The host forwards an approved
+        manual edit or roll to apply_proposal with the original gameId and proposalId. Game authority is
         resolved for each tool call. Application failures are returned as tool errors.
       externalDocs:
         url: https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
@@ -58,16 +62,52 @@ paths:
           schema: { type: string }
         - name: Mcp-Name
           in: header
-          description: Required on 2026 tools/call requests. Mirrors the tool name.
+          description: Required on 2026 tools/call and resources/read requests. Mirrors params.name or params.uri, respectively.
           schema: { type: string }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/McpMessage" }
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/McpMessage"
+                - if:
+                    properties: { method: { const: resources/read } }
+                  then:
+                    additionalProperties: true
+                    required: [id, params]
+                    properties:
+                      id: { type: [string, integer] }
+                      params:
+                        type: object
+                        additionalProperties: true
+                        required: [uri]
+                        properties:
+                          uri: { type: string, format: uri }
+            examples:
+              readView:
+                summary: Read the character-edit view using the 2025-11-25 envelope
+                value:
+                  jsonrpc: "2.0"
+                  id: 1
+                  method: resources/read
+                  params: { uri: "ui://rpg-engine/character-edit/v1" }
+              composePartyAndEdit:
+                summary: Show the active party followed by an existing manual edit
+                value:
+                  jsonrpc: "2.0"
+                  id: 2
+                  method: tools/call
+                  params:
+                    name: present_table
+                    arguments:
+                      gameId: 7ceee3a1-be55-4659-b29f-10477e4f82a9
+                      blocks:
+                        - { type: party }
+                        - { type: character-edit, proposalId: 036dfa3d-ac1c-402b-9d8e-83af949bf3b2 }
       responses:
         "200":
-          description: JSON-RPC result or error. Legacy requests may use request-scoped event-stream framing. Tool failures can be represented in a result with isError.
+          description: JSON-RPC result or error. An exact resource read returns the HTML document. An unknown URI returns an MCP resource error. Legacy requests may use request-scoped event-stream framing. Tool failures can be represented in a result with isError.
           headers:
             Cache-Control: { $ref: "#/components/headers/NoStore" }
           content:
@@ -2456,7 +2496,23 @@ components:
       properties:
         jsonrpc: { const: "2.0" }
         id: { type: [string, integer] }
-        result: { type: object }
+        result:
+          type: object
+          additionalProperties: true
+          properties:
+            contents:
+              description: The bundled MCP Apps document returned by a successful resources/read.
+              type: array
+              minItems: 1
+              maxItems: 1
+              items: { $ref: "#/components/schemas/McpCharacterEditView" }
+    McpCharacterEditView:
+      type: object
+      required: [uri, mimeType, text]
+      properties:
+        uri: { enum: ["ui://rpg-engine/character-edit/v1", "ui://rpg-engine/game-table/v1"] }
+        mimeType: { const: "text/html;profile=mcp-app" }
+        text: { type: string, minLength: 1 }
     McpError:
       type: object
       required: [jsonrpc, error]
@@ -3489,6 +3545,7 @@ components:
         id: { $ref: "#/components/schemas/Id" }
         revision: { type: integer, minimum: 0 }
         name: { type: string, minLength: 1, maxLength: 100 }
+        level: { type: integer, minimum: 5, maximum: 50 }
         classes:
           description: Manual names and managed class summaries. Ranks and EXP are private.
           type: array

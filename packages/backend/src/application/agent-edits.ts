@@ -1,4 +1,5 @@
 import type { AgentAction, AgentToolFactory, ContextualAgentTool } from "../modules/agent/types.ts";
+import type { CharacterRecord } from "../modules/characters/types.ts";
 import type { ObjectInputSchema } from "../shared/validation/types.ts";
 
 const integer = { type: "integer", minimum: 0, maximum: 2147483647 };
@@ -22,6 +23,32 @@ const missing = {
 type CharacterEdit = Extract<AgentAction, { kind: "edit_character" }>;
 type NpcEdit = Extract<AgentAction, { kind: "edit_npc" }>;
 
+function requestedValues<T extends object>(current: T, changes: Partial<T>): Partial<T> {
+  const before: Partial<T> = {};
+  for (const key of Object.keys(changes) as (keyof T)[]) before[key] = current[key];
+  return before;
+}
+
+function characterBefore(sheet: CharacterRecord["sheet"], changes: CharacterEdit["changes"]) {
+  const { baseDice, resources, ...identity } = changes;
+  return {
+    ...requestedValues({ name: sheet.name, theme: sheet.theme, level: sheet.level }, identity),
+    ...(baseDice && { baseDice: requestedValues(sheet.baseDice, baseDice) }),
+    ...(resources && { resources: requestedValues(sheet.resources, resources) }),
+  };
+}
+
+export function characterEditPreview(
+  sheet: CharacterRecord["sheet"],
+  requested: CharacterEdit["changes"],
+) {
+  const changes =
+    requested.theme === undefined
+      ? requested
+      : { ...requested, theme: requested.theme?.trim() || null };
+  return { prepared: true, name: sheet.name, changes, before: characterBefore(sheet, changes) };
+}
+
 export const agentEditTools: ContextualAgentTool[] = [
   {
     name: "prepare_character_edit",
@@ -40,6 +67,7 @@ export const agentEditTools: ContextualAgentTool[] = [
       const record = await ctx.characters.getWorkspaceCharacter(ctx.actor, ctx.gameId, person.id);
       const changes = args.changes as CharacterEdit["changes"];
       if (changes.name) changes.name = changes.name.trim();
+      const data = { prepared: true, name: person.name, changes };
       return {
         action: {
           kind: "edit_character",
@@ -47,7 +75,8 @@ export const agentEditTools: ContextualAgentTool[] = [
           expectedRevision: record.revision,
           changes,
         },
-        data: { prepared: true, name: person.name, changes },
+        data,
+        mcpPreview: characterEditPreview(record.sheet, changes),
         label: "Prepared character edit",
       };
     },

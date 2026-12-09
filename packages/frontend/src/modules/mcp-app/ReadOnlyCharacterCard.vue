@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import PartyCharacterCard from "../../src/modules/game-table/PartyCharacterCard.vue";
-import ClassLevelBars from "../../src/modules/class-progression/ClassLevelBars.vue";
+import copy from "../../shared/i18n/mcp-app.en.json";
+import PartyCharacterCard from "../game-table/PartyCharacterCard.vue";
+import ClassLevelBars from "../class-progression/ClassLevelBars.vue";
 import type { CharacterCardBlock } from "./types";
 
 defineProps<{ character: CharacterCardBlock["character"] }>();
@@ -20,9 +21,9 @@ defineProps<{ character: CharacterCardBlock["character"] }>();
       </PartyCharacterCard>
     </ul>
   </UApp>
-  <section v-else aria-label="Character card">
-    <h2>Character card</h2>
-    <p data-testid="character-card-unavailable">Character unavailable.</p>
+  <section v-else :aria-label="copy.characterCard">
+    <h2>{{ copy.characterCard }}</h2>
+    <p data-testid="character-card-unavailable">{{ copy.characterUnavailable }}</p>
   </section>
 </template>
 

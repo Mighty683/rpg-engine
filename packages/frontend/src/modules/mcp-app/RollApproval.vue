@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import DieIcon from "../../src/shared/design-system/domain/DieIcon.vue";
-import { tr } from "../../src/shared/i18n";
-import type { RollReviewBlock } from "./types";
+import copy from "../../shared/i18n/mcp-app.en.json";
+import DieIcon from "../../shared/design-system/domain/DieIcon.vue";
+import { tr } from "../../shared/i18n";
+import type { RollReviewDisplay } from "./types";
 
-defineProps<{ review: RollReviewBlock; statusText: string }>();
+defineProps<{ review: RollReviewDisplay; statusText: string }>();
 defineEmits<{ approve: []; dismiss: [] }>();
 </script>
 
 <template>
-  <section class="roll-approval space-y-medium" aria-label="Roll approval">
+  <section
+    class="roll-approval space-y-medium"
+    :aria-label="copy.rollApproval"
+    data-testid="roll-review"
+  >
     <div>
       <h2 class="text-body font-semibold">
         {{ review.characterName }} · {{ review.weapon ?? tr("ui.diceRoll") }}
       </h2>
-      <p class="text-small text-muted">{{ review.private ? "GM private" : "Public roll" }}</p>
+      <p class="text-small text-muted">{{ review.private ? copy.gmPrivate : copy.publicRoll }}</p>
     </div>
 
     <div class="flex flex-wrap items-end gap-medium">
@@ -28,6 +33,11 @@ defineEmits<{ approve: []; dismiss: [] }>();
       </div>
     </div>
 
+    <p v-if="review.redDice?.length">
+      {{ tr("ui.opponent") }} · {{ review.redDice.map((die) => "d" + die.size).join(" + ") }} ({{
+        review.redModifier
+      }})
+    </p>
     <p>
       {{ review.weapon ? tr("ui.weaponAccuracyBonus") : tr("ui.checkModifier") }}
       <strong>{{ review.modifier >= 0 ? "+" : "−" }}{{ Math.abs(review.modifier) }}</strong>
@@ -46,7 +56,7 @@ defineEmits<{ approve: []; dismiss: [] }>();
       class="flex flex-wrap gap-small"
     >
       <UButton type="button" data-testid="mcp-approve" @click="$emit('approve')">
-        {{ review.status === "error" ? "Retry proposal" : "Approve roll" }}
+        {{ review.status === "error" ? copy.retry : copy.approveRoll }}
       </UButton>
       <UButton
         v-if="review.status === 'review'"
@@ -56,7 +66,7 @@ defineEmits<{ approve: []; dismiss: [] }>();
         data-testid="mcp-dismiss"
         @click="$emit('dismiss')"
       >
-        Dismiss
+        {{ copy.dismiss }}
       </UButton>
     </div>
   </section>

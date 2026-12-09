@@ -9,6 +9,7 @@ import { compileObjectSchema } from "../../shared/validation/parse.ts";
 import type { McpKeyService } from "../account-keys/types.ts";
 import { mcpToolError, publicMcpError } from "./errors.ts";
 import type { McpCallContext, McpRateOptions, McpRateStore, McpTool } from "./types.ts";
+import { gameTableResources, registerGameTableResources } from "./character-edit-resource.ts";
 
 const defaultRates = { windowMs: 60_000, accountLimit: 120, addressLimit: 30 };
 const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
@@ -37,7 +38,24 @@ function result(value: unknown): CallToolResult {
   const data = (
     value && typeof value === "object" && !Array.isArray(value) ? value : { result: value ?? null }
   ) as Record<string, unknown>;
-  return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
+  const { presentation: _presentation, ...textData } = data;
+  return { content: [{ type: "text", text: JSON.stringify(textData) }], structuredContent: data };
+}
+
+function toolDescriptor(tool: McpTool, availableUris: ReadonlySet<string>) {
+  const { name, description, parameters, annotations, ui } = tool;
+  return {
+    name,
+    description,
+    inputSchema: parameters,
+    annotations,
+    _meta: {
+      ui:
+        ui && (!ui.resourceUri || availableUris.has(ui.resourceUri))
+          ? ui
+          : { visibility: ["model"] },
+    },
+  };
 }
 
 /** Mount only at the exact MCP path, before cookie-session CSRF middleware. */
@@ -47,6 +65,8 @@ export function createMcpRoute({
   config,
   stores,
   rateOptions,
+  characterEditView,
+  gameTableView,
   shutdown,
 }: {
   tools: readonly McpTool[];
@@ -54,8 +74,12 @@ export function createMcpRoute({
   config: Pick<Configuration, "appOrigin" | "production">;
   stores: { accounts: McpRateStore; addresses: McpRateStore };
   rateOptions?: Partial<McpRateOptions>;
+  characterEditView?: string;
+  gameTableView?: string;
   shutdown: AbortSignal;
 }): { route: RequestHandler; close(): Promise<void> } {
+  const resources = gameTableResources(characterEditView, gameTableView);
+  const availableUris = new Set<string>(resources.map(({ descriptor }) => descriptor.uri));
   const rates = { ...defaultRates, ...rateOptions };
   for (const value of Object.values(rates)) {
     if (!Number.isSafeInteger(value) || value <= 0 || value > 2147483647)
@@ -74,16 +98,12 @@ export function createMcpRoute({
       const server = new Server(
         { name: "rpg-engine-game-table", version: "1.0.0" },
         {
-          capabilities: { tools: {} },
+          capabilities: { tools: {}, ...(resources.length > 0 && { resources: {} }) },
         },
       );
+      registerGameTableResources(server, resources);
       server.setRequestHandler("tools/list", async () => ({
-        tools: tools.map(({ name, description, parameters, annotations }) => ({
-          name,
-          description,
-          inputSchema: parameters,
-          annotations,
-        })),
+        tools: tools.map((tool) => toolDescriptor(tool, availableUris)),
       }));
       server.setRequestHandler("tools/call", async ({ params }, context) => {
         const signal = AbortSignal.any([
@@ -107,7 +127,17 @@ export function createMcpRoute({
     },
     { maxSubscriptions: 0, keepAliveMs: 0, maxRequestBodySize: 96 * 1024 },
   );
-  const nodeHandler = toNodeHandler(handler, { maxRequestBodySize: 96 * 1024 });
+  const nodeHandler = toNodeHandler(
+    {
+      async fetch(request, options) {
+        const response = await handler.fetch(request, options);
+        // The SDK supplies a different cache header for legacy event-stream responses.
+        response.headers.set("Cache-Control", "no-store");
+        return response;
+      },
+    },
+    { maxRequestBodySize: 96 * 1024 },
+  );
   const route: RequestHandler = async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     if (!allowedRequest(request, config)) {

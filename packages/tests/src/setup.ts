@@ -7,6 +7,10 @@ import { createServer, type ViteDevServer } from "vite-plus";
 import type { TestProject } from "vite-plus/test/node";
 import { createApp } from "../../backend/src/app.ts";
 import { applyMigrations } from "../../backend/src/migrations.ts";
+import {
+  loadCharacterEditView,
+  loadGameTableView,
+} from "../../backend/src/modules/mcp/character-edit-resource.ts";
 
 // Each run uses its own schema and ephemeral ports, independent of development servers.
 export default async function setup(project: TestProject) {
@@ -37,7 +41,10 @@ export default async function setup(project: TestProject) {
     schemaCreated = true;
     pool = new pg.Pool({ connectionString, options: `-c search_path=${schema},public` });
     await applyMigrations(pool);
-    backend = createApp(databaseFromPool(pool)).listen(0, "127.0.0.1");
+    backend = createApp(databaseFromPool(pool), undefined, {
+      characterEditView: loadCharacterEditView(),
+      gameTableView: loadGameTableView(),
+    }).listen(0, "127.0.0.1");
     await new Promise<void>((resolve, reject) => {
       backend!.once("listening", resolve);
       backend!.once("error", reject);

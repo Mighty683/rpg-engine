@@ -117,6 +117,7 @@ export type PartyCharacter = {
   id: string;
   revision: number;
   name: string;
+  level: number;
   classes: string[];
   classSummary: { name: string; level: number | null }[];
   baseDice: Record<Attribute, number>;

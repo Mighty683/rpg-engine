@@ -8,12 +8,12 @@ paths:
   /api/mcp:
     post:
       operationId: callGameTableMcp
-      summary: Discover and read the character-edit view over Game Table MCP
+      summary: Discover and read Game Table views over Game Table MCP
       description: >-
         The authenticated endpoint also serves existing game tools. The tools/list descriptor
-        for prepare_character_edit links to the UI resource through _meta.ui.resourceUri.
+        for each view-producing tool links to the UI resource through _meta.ui.resourceUri.
         Hosts read the bundled HTML with resources/read. The host forwards an approved
-        manual edit to tools/call for apply_proposal with the original gameId and proposalId.
+        manual edit or roll to tools/call for apply_proposal with the original gameId and proposalId.
       security:
         - mcpBearer: []
       parameters:
@@ -53,6 +53,19 @@ paths:
                   id: 1
                   method: resources/read
                   params: { uri: 'ui://rpg-engine/character-edit/v1' }
+              composePartyAndEdit:
+                summary: Show the active party followed by an existing manual edit
+                value:
+                  jsonrpc: "2.0"
+                  id: 2
+                  method: tools/call
+                  params:
+                    name: present_table
+                    arguments:
+                      gameId: 7ceee3a1-be55-4659-b29f-10477e4f82a9
+                      blocks:
+                        - { type: party }
+                        - { type: character-edit, proposalId: 036dfa3d-ac1c-402b-9d8e-83af949bf3b2 }
       responses:
         "200":
           description: >-
@@ -73,7 +86,7 @@ paths:
                               contents:
                                 type: array
                                 items:
-                                  $ref: '#/components/schemas/CharacterEditView'
+                                  $ref: '#/components/schemas/GameTableView'
                   - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/McpError
             text/event-stream:
               schema: { type: string }
@@ -92,10 +105,10 @@ components:
   securitySchemes:
     mcpBearer: { $ref: ../../../packages/api-schema/openapi.yaml#/components/securitySchemes/mcpBearer }
   schemas:
-    CharacterEditView:
+    GameTableView:
       type: object
       required: [uri, mimeType, text]
       properties:
-        uri: { const: 'ui://rpg-engine/character-edit/v1' }
+        uri: { enum: ['ui://rpg-engine/character-edit/v1', 'ui://rpg-engine/game-table/v1'] }
         mimeType: { const: 'text/html;profile=mcp-app' }
         text: { type: string, minLength: 1 }

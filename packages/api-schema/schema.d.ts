@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Send a Streamable HTTP MCP message
-         * @description Send one JSON-RPC message with Accept allowing application/json and text/event-stream. The server advertises current tool argument schemas through tools/list. Game authority is resolved for each tool call. Application failures are returned as tool errors.
+         * @description Send one JSON-RPC message with Accept allowing application/json and text/event-stream. tools/list advertises tool argument schemas and links tools to the versioned character edit and game table views. resources/list advertises the available resources and an exact resources/read returns its bundled HTML. Read tools include an ordered list of display blocks in structuredContent.presentation.blocks. The host forwards an approved manual edit or roll to apply_proposal with the original gameId and proposalId. Game authority is resolved for each tool call. Application failures are returned as tool errors.
          */
         post: operations["callGameTableMcp"];
         delete?: never;
@@ -890,7 +890,19 @@ export interface components {
             /** @constant */
             jsonrpc: "2.0";
             id: string | number;
-            result: Record<string, never>;
+            result: {
+                /** @description The bundled MCP Apps document returned by a successful resources/read. */
+                contents?: components["schemas"]["McpCharacterEditView"][];
+            } & {
+                [key: string]: unknown;
+            };
+        };
+        McpCharacterEditView: {
+            /** @enum {unknown} */
+            uri: "ui://rpg-engine/character-edit/v1" | "ui://rpg-engine/game-table/v1";
+            /** @constant */
+            mimeType: "text/html;profile=mcp-app";
+            text: string;
         };
         McpError: {
             /** @constant */
@@ -1354,6 +1366,7 @@ export interface components {
             id: components["schemas"]["Id"];
             revision: number;
             name: string;
+            level?: number;
             /** @description Manual names and managed class summaries. Ranks and EXP are private. */
             classes: string[];
             classSummary: {
@@ -1926,7 +1939,7 @@ export interface operations {
                 "MCP-Protocol-Version"?: string;
                 /** @description Required for 2026 requests. Mirrors the JSON-RPC method. */
                 "Mcp-Method"?: string;
-                /** @description Required on 2026 tools/call requests. Mirrors the tool name. */
+                /** @description Required on 2026 tools/call and resources/read requests. Mirrors params.name or params.uri, respectively. */
                 "Mcp-Name"?: string;
             };
             path?: never;
@@ -1934,11 +1947,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["McpMessage"];
+                "application/json": components["schemas"]["McpMessage"] & unknown;
             };
         };
         responses: {
-            /** @description JSON-RPC result or error. Legacy requests may use request-scoped event-stream framing. Tool failures can be represented in a result with isError. */
+            /** @description JSON-RPC result or error. An exact resource read returns the HTML document. An unknown URI returns an MCP resource error. Legacy requests may use request-scoped event-stream framing. Tool failures can be represented in a result with isError. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];

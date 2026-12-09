@@ -122,6 +122,7 @@ export async function listActiveParty(
           id: row.id,
           revision: row.revision,
           name: sheet.name,
+          level: sheet.level,
           classSummary,
           classes: classSummary.map(({ name, level }) =>
             level === null ? name : `${name} ${level}`,
