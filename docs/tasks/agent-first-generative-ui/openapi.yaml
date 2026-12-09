@@ -1,0 +1,101 @@
+openapi: 3.1.0
+info:
+  title: Game Table MCP Apps task contract
+  version: 0.1.0
+servers:
+  - url: /
+paths:
+  /api/mcp:
+    post:
+      operationId: callGameTableMcp
+      summary: Discover and read the character-edit view over Game Table MCP
+      description: >-
+        The authenticated endpoint also serves existing game tools. The tools/list descriptor
+        for prepare_character_edit links to the UI resource through _meta.ui.resourceUri.
+        Hosts read the bundled HTML with resources/read. The host forwards an approved
+        manual edit to tools/call for apply_proposal with the original gameId and proposalId.
+      security:
+        - mcpBearer: []
+      parameters:
+        - $ref: '../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp/post/parameters/0'
+        - $ref: '../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp/post/parameters/1'
+        - name: Mcp-Name
+          in: header
+          description: >-
+            Required for 2026-07-28 tools/call and resources/read requests. Mirrors params.name
+            for a tool call and params.uri for a resource read.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/McpMessage
+                - if:
+                    properties: { method: { const: resources/read } }
+                  then:
+                    additionalProperties: true
+                    required: [id, params]
+                    properties:
+                      id: { type: [string, integer] }
+                      params:
+                        type: object
+                        additionalProperties: true
+                        required: [uri]
+                        properties:
+                          uri: { type: string, format: uri }
+            examples:
+              readView:
+                summary: Read the character-edit view using the 2025-11-25 envelope
+                value:
+                  jsonrpc: "2.0"
+                  id: 1
+                  method: resources/read
+                  params: { uri: 'ui://rpg-engine/character-edit/v1' }
+      responses:
+        "200":
+          description: >-
+            JSON-RPC result or error. A successful resources/read returns a self-contained HTML
+            document. An unknown URI returns an MCP resource error. Legacy requests may use
+            request-scoped event-stream framing.
+          headers:
+            Cache-Control: { $ref: ../../../packages/api-schema/openapi.yaml#/components/headers/NoStore }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - allOf:
+                      - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/McpResult
+                      - properties:
+                          result:
+                            properties:
+                              contents:
+                                type: array
+                                items:
+                                  $ref: '#/components/schemas/CharacterEditView'
+                  - $ref: ../../../packages/api-schema/openapi.yaml#/components/schemas/McpError
+            text/event-stream:
+              schema: { type: string }
+        "202": { $ref: '../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp/post/responses/202' }
+        "400": { $ref: '../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp/post/responses/400' }
+        "401": { $ref: '../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp/post/responses/401' }
+        "403": { $ref: '../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp/post/responses/403' }
+        "404": { $ref: '../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp/post/responses/404' }
+        "406": { $ref: '../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp/post/responses/406' }
+        "413": { $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/PayloadTooLarge }
+        "415": { $ref: '../../../packages/api-schema/openapi.yaml#/paths/~1api~1mcp/post/responses/415' }
+        "429": { $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/RateLimited }
+        "500": { $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/ServerError }
+        "503": { $ref: ../../../packages/api-schema/openapi.yaml#/components/responses/DatabaseUnavailable }
+components:
+  securitySchemes:
+    mcpBearer: { $ref: ../../../packages/api-schema/openapi.yaml#/components/securitySchemes/mcpBearer }
+  schemas:
+    CharacterEditView:
+      type: object
+      required: [uri, mimeType, text]
+      properties:
+        uri: { const: 'ui://rpg-engine/character-edit/v1' }
+        mimeType: { const: 'text/html;profile=mcp-app' }
+        text: { type: string, minLength: 1 }

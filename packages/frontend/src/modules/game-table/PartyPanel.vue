@@ -232,11 +232,4 @@ const emit = defineEmits<{
 .party-grid {
   gap: var(--table-card-grid-gap);
 }
-.party-grid > :deep(.table-card) {
-  container-type: inline-size;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--table-card-body-size);
-  line-height: 1.3;
-}
 </style>

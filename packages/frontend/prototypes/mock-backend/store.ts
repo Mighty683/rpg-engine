@@ -79,7 +79,7 @@ function preview(sheet: Character["sheet"]): Character["derived"] {
   };
 }
 
-function initialState() {
+export function createPrototypeSeed() {
   return {
     scenario: "default" as PrototypeScenario,
     notes: seedNotes(),
@@ -92,10 +92,10 @@ function initialState() {
   };
 }
 
-export const prototypeStore = initialState();
+export const prototypeStore = createPrototypeSeed();
 
 export function resetPrototypeBackend(scenario: PrototypeScenario = "default") {
-  Object.assign(prototypeStore, initialState(), { scenario });
+  Object.assign(prototypeStore, createPrototypeSeed(), { scenario });
   if (scenario === "empty") prototypeStore.notes = [];
 }
 

@@ -3,7 +3,7 @@ import { tr } from "../../shared/i18n";
 import type { ThrowRecord } from "./types";
 import DieIcon from "../../shared/design-system/domain/DieIcon.vue";
 
-defineProps<{ entry: ThrowRecord; highlighted?: boolean }>();
+defineProps<{ entry: ThrowRecord; highlighted?: boolean; readOnly?: boolean }>();
 defineEmits<{ reroll: []; remove: [] }>();
 
 const kindLabel: Record<ThrowRecord["kind"], string> = {
@@ -58,7 +58,7 @@ function dieLabel(die: { label: string | null; size: number }) {
         {{ title(entry) }}
         <span v-if="entry.private" data-testid="private-throw">{{ tr("ui.private") }}</span>
       </p>
-      <div class="flex items-center gap-tight">
+      <div v-if="!readOnly" class="flex items-center gap-tight">
         <UButton
           color="neutral"
           variant="ghost"
